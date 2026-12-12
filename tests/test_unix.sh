@@ -124,10 +124,12 @@ else
 fi
 
 # --- 7. unreachable probe: the same failure is logged once --------------------
+# The port changes each time so the curl messages differ only in numbers, as
+# timings ("after 2008 ms") do in real use.
 stop_mock
 rm -f "$WORK/log" "$WORK"/utmwifi-autologin.*.last
-for _ in 1 2 3; do
-    env PROBE="http://127.0.0.1:1/" LOG="$WORK/log" TMPDIR="$WORK" XDG_RUNTIME_DIR="$WORK" \
+for port in 1 2 3; do
+    env PROBE="http://127.0.0.1:$port/" LOG="$WORK/log" TMPDIR="$WORK" XDG_RUNTIME_DIR="$WORK" \
         bash "$SCRIPT" >/dev/null 2>&1
 done
 n="$(grep -c 'probe failed' "$WORK/log" 2>/dev/null || echo 0)"

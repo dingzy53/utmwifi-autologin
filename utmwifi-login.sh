@@ -52,9 +52,12 @@ fi
 
 # Off campus the probe fails every 30 s: log a failure only when it differs from the last one.
 LAST="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/utmwifi-autologin.$(id -u).last"
+# Numbers are ignored when comparing: curl's messages carry timings
+# ("after 2008 ms") that differ on every attempt.
 log_once() {
-    if [ "$VERBOSE" = 1 ] || [ "$(cat "$LAST" 2>/dev/null)" != "$1" ]; then
-        log "$1"; printf '%s' "$1" > "$LAST"
+    local key; key=$(printf '%s' "$1" | sed 's/[0-9][0-9]*/#/g')
+    if [ "$VERBOSE" = 1 ] || [ "$(cat "$LAST" 2>/dev/null)" != "$key" ]; then
+        log "$1"; printf '%s' "$key" > "$LAST"
     fi
 }
 
