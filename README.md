@@ -4,8 +4,9 @@ Automatically logs back in to the **UTMWiFi** captive portal on campus. The netw
 signs clients out at random. This tool notices within about 30 seconds and logs in
 again, so long-running jobs aren't cut off.
 
-One shell script (`bash` + `curl`) works on both **macOS** and **Linux**. Each
-platform has its own installer.
+One shell script (`bash` + `curl`) works on both **macOS** and **Linux**. A
+PowerShell port in [`windows/`](windows/) covers **Windows 11**. Each platform has
+its own installer.
 
 > Unofficial personal tool. Not affiliated with or endorsed by UTM. Use only your
 > own UTMID and follow the university's network policies.
@@ -38,6 +39,8 @@ The form is parsed on every login, so the script follows small changes to the po
   - macOS: login Keychain item, service `utmwifi-autologin`.
   - Linux: `systemd-creds --user` encrypted files. They are tied to the host key/TPM
     and your user, and useless if copied elsewhere.
+  - Windows: a `PSCredential` saved with `Export-Clixml`. The password is encrypted
+    with DPAPI, so only your Windows user on that PC can decrypt it.
 
 ## Install
 
@@ -117,6 +120,46 @@ sudo killall configd
 
 Linux has nothing like this: NetworkManager's connectivity check never removes routes.
 
+### Windows 11
+
+> **Status: not yet tested on a real Windows machine.** The script was tested with
+> PowerShell 7.4 on Linux against the live portal: parsing, the connectivity probe,
+> failure logging, and a POST round-trip with special characters in the password.
+> The scheduled task, DPAPI storage and Windows PowerShell 5.1 still need checking
+> on Windows.
+
+In PowerShell, from the `windows` folder:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install-windows.ps1             # install / update
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install-windows.ps1 -Reset      # change credentials
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install-windows.ps1 -Uninstall
+```
+
+No admin rights are needed.
+
+| What        | Where |
+|-------------|-------|
+| script      | `%LOCALAPPDATA%\utmwifi-autologin\utmwifi-login.ps1` |
+| credentials | `%LOCALAPPDATA%\utmwifi-autologin\credential.xml` (DPAPI-encrypted) |
+| task        | Task Scheduler → `UTMWiFi Auto-Login` |
+| logs        | `%LOCALAPPDATA%\utmwifi-autologin\utmwifi-autologin.log` |
+
+How it runs:
+
+- The scheduled task starts `utmwifi-login.ps1 -Loop`, which checks every 30 s, while
+  you're logged in.
+- Its trigger fires every 5 minutes, plus at logon where Windows allows that without
+  admin rights. With *"if the task is already running: do not start a new instance"*,
+  these triggers only restart the loop after a crash, a reboot or a logon.
+- It starts through `conhost.exe --headless`, so no console window flashes.
+- It uses Windows PowerShell 5.1, which is built in. PowerShell 7 works too.
+
+HTTP goes through the built-in `curl.exe` rather than `Invoke-WebRequest`. See
+[IPv6 on UTMWiFi](#ipv6-on-utmwifi) for why. Every curl option, the password
+included, reaches curl as a config file on stdin (`curl -K -`), never as
+command-line arguments.
+
 ## Troubleshooting
 
 Run one check by hand with verbose output:
@@ -126,10 +169,19 @@ bash ~/.local/share/utmwifi-autologin/utmwifi-login.sh -v   # Linux
 bash ~/.utmwifi/utmwifi-login.sh -v                         # macOS
 ```
 
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\utmwifi-autologin\utmwifi-login.ps1" -Show   # Windows
+```
+
 Test the form parsing without sending anything:
 
 ```bash
 DRY_RUN=1 UTM_USER=x UTM_PASS=y PROBE='https://wifi.utm.my/?sip=1&mac=2' ./utmwifi-login.sh -v
+```
+
+```powershell
+$env:PROBE = 'https://wifi.utm.my/?sip=1&mac=2'; $env:UTM_USER = 'x'; $env:UTM_PASS = 'y'
+.\windows\utmwifi-login.ps1 -DryRun -Show
 ```
 
 | Log message | Meaning |
@@ -159,11 +211,23 @@ Other things that can break networking on a Mac:
 - A wired link (e.g. Thunderbolt Bridge) ordered above Wi-Fi in
   *System Settings → Network → Set Service Order*.
 
+## IPv6 on UTMWiFi
+
+UTMWiFi hands out global IPv6 addresses and an IPv6 default route, but IPv6 traffic
+doesn't get through (`curl -6 http://captive.apple.com` times out). That's harmless
+for clients that use "Happy Eyeballs": `curl`, browsers and macOS apps fall back to
+IPv4 within milliseconds. .NET's HTTP client (`Invoke-WebRequest`) tries the IPv6
+address first and waits for the full timeout. Since Windows prefers IPv6, the
+Windows port uses `curl.exe`. Keep this in mind for your own scripts on this
+network.
+
 ## Limitations
 
 - After a sign-out there's a gap of up to ~30 s before the next check, plus a few
   seconds to log in. Requests in that window still fail, so long jobs should retry
   network calls.
 - A sleeping machine drops off the network. On macOS, wrap long jobs in
-  `caffeinate -i <command>`.
+  `caffeinate -i <command>`. On Windows, adjust the power plan's sleep settings.
+- On Windows the task only runs while you're logged in. That's needed to decrypt
+  the DPAPI-protected password.
 - Every device is a separate client: each machine needs its own install.
