@@ -1,0 +1,35 @@
+name: Release
+
+# Push a tag like v1.0.0 to publish a release. All CI tests run first.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: Build and publish release
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build archives
+        run: bash scripts/package.sh "$GITHUB_REF_NAME"
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --verify-tag \
+            --title "utmwifi-autologin $GITHUB_REF_NAME" \
+            --notes-file build/release-notes.md \
+            --generate-notes

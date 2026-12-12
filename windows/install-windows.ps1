@@ -90,7 +90,12 @@ try {
     Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger `
         -Settings $settings -Principal $principal -Description $desc -Force | Out-Null
 }
-Start-ScheduledTask -TaskName $TaskName
+try {
+    Start-ScheduledTask -TaskName $TaskName
+} catch {
+    # Interactive tasks cannot start without a logged-on desktop session (e.g. CI).
+    Write-Host "Could not start the task now ($($_.Exception.Message)); it starts with the next trigger."
+}
 
 Write-Host "Installed scheduled task '$TaskName'. Running one check now:"
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Script -Show

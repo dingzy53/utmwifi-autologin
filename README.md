@@ -122,11 +122,9 @@ Linux has nothing like this: NetworkManager's connectivity check never removes r
 
 ### Windows 11
 
-> **Status: not yet tested on a real Windows machine.** The script was tested with
-> PowerShell 7.4 on Linux against the live portal: parsing, the connectivity probe,
-> failure logging, and a POST round-trip with special characters in the password.
-> The scheduled task, DPAPI storage and Windows PowerShell 5.1 still need checking
-> on Windows.
+> **Status:** CI tests the script under Windows PowerShell 5.1 and PowerShell 7, and
+> installs and uninstalls it, on GitHub's Windows runners (see [Tests](#tests)). It
+> has not been tried on campus yet.
 
 In PowerShell, from the `windows` folder:
 
@@ -210,6 +208,58 @@ Other things that can break networking on a Mac:
   (`sudo brew services stop tailscale`).
 - A wired link (e.g. Thunderbolt Bridge) ordered above Wi-Fi in
   *System Settings → Network → Set Service Order*.
+
+## Tests
+
+`.github/workflows/ci.yml` runs on every push, on Linux, macOS and Windows:
+
+| Job | What it checks |
+|---|---|
+| Lint | `shellcheck`, PSScriptAnalyzer, and that `.ps1` files are ASCII |
+| bash script (Linux, macOS) | `tests/test_unix.sh` |
+| PowerShell script (5.1 on Windows; 7 on Windows, Linux, macOS) | `tests/test_powershell.ps1` |
+| Install / uninstall (Windows) | scheduled task, DPAPI credentials, clean removal |
+| Install / uninstall (macOS) | LaunchAgent, Keychain item, clean removal |
+
+The script tests run against `tests/mock_portal.py`, a local stand-in for the portal
+that never contacts the real one. Each run checks that the script:
+
+- does nothing when online;
+- logs in when captive, with a lowercased username and the hidden fields and password
+  intact (the test password contains quotes, a backslash, spaces, `&=+%`, non-ASCII
+  characters and `$HOME`);
+- retries 3 times on a wrong password and logs the portal's reply;
+- refuses to send the password to a form outside the allowed pattern, which is
+  `https://*.utm.my` by default;
+- sends nothing in dry-run mode;
+- logs a repeated failure only once.
+
+Run them locally:
+
+```bash
+bash tests/test_unix.sh
+pwsh -File tests/test_powershell.ps1     # or: powershell -File ... on Windows
+```
+
+The scripts read three environment variables that exist only for these tests:
+`UTMWIFI_ACTION_PATTERN` (lets the mock portal pass the form-action check),
+`UTMWIFI_SETTLE_DELAY` and `UTMWIFI_RETRY_DELAY` (shorten the waits).
+
+The Linux installer isn't tested in CI: GitHub's Ubuntu runners ship systemd 255,
+and `systemd-creds --user` needs 256.
+
+## Releases
+
+Push a version tag to publish a release:
+
+```bash
+git tag v1.0.0 && git push origin v1.0.0
+```
+
+`.github/workflows/release.yml` runs the full CI first. If everything passes, it builds
+`utmwifi-autologin-<version>-{linux,macos}.tar.gz`, `-windows.zip` and
+`SHA256SUMS.txt` (`scripts/package.sh`) and publishes them on the Releases page with
+install instructions.
 
 ## IPv6 on UTMWiFi
 

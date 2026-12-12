@@ -60,6 +60,9 @@ $Probe    = if ($env:PROBE) { $env:PROBE } else { 'http://captive.apple.com/hots
 $UA       = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
 $Fields   = 'sip', 'mac', 'uip', 'client_mac', 'dn', 'url', 'ssid'
 if ($env:DRY_RUN -eq '1') { $DryRun = $true }
+# Waits after a login POST; the tests set both to 0.
+$SettleDelay = if ($env:UTMWIFI_SETTLE_DELAY) { [int]$env:UTMWIFI_SETTLE_DELAY } else { 3 }
+$RetryDelay  = if ($env:UTMWIFI_RETRY_DELAY)  { [int]$env:UTMWIFI_RETRY_DELAY }  else { 5 }
 
 # HTTP goes through curl.exe (built into Windows 10 1803+ and 11), not Invoke-WebRequest.
 # Reason: UTMWiFi hands out IPv6 addresses and an IPv6 default route, but IPv6 traffic
@@ -67,7 +70,9 @@ if ($env:DRY_RUN -eq '1') { $DryRun = $true }
 # back to IPv4 quickly ("Happy Eyeballs"), so every request hangs until it times out.
 # curl falls back within milliseconds, just like the macOS/Linux version.
 # Use the full path: in Windows PowerShell 5.1 "curl" is an alias of Invoke-WebRequest.
-$Curl = if ($env:CURL) { $env:CURL } else { Join-Path $env:SystemRoot 'System32\curl.exe' }
+$Curl = if ($env:CURL) { $env:CURL }
+         elseif ($env:SystemRoot) { Join-Path $env:SystemRoot 'System32\curl.exe' }
+         else { 'curl' }   # PowerShell 7 on Linux/macOS (used by the tests)
 # Text piped to curl.exe (the secret config, see Invoke-Http) must be UTF-8 without BOM;
 # Windows PowerShell 5.1 defaults to ASCII, which would mangle non-ASCII passwords.
 $OutputEncoding = New-Object System.Text.UTF8Encoding $false
@@ -213,7 +218,9 @@ function Invoke-Check {
     # 2. Form action must be a UTM https URL, or the password is not sent.
     $form = [regex]::Match(($html -replace '\r?\n', ' '), '<form[^>]*name="login"[^>]*>')
     $action = ([regex]::Match($form.Value, 'action="([^"]*)"').Groups[1].Value) -replace '\s', ''
-    if ($action -notmatch '^https://[A-Za-z0-9.-]+\.utm\.my(:\d+)?/') {
+    # UTMWIFI_ACTION_PATTERN (regex) exists only so the tests can use a local mock portal.
+    $pattern = if ($env:UTMWIFI_ACTION_PATTERN) { $env:UTMWIFI_ACTION_PATTERN } else { '^https://[A-Za-z0-9.-]+\.utm\.my(:\d+)?/' }
+    if ($action -notmatch $pattern) {
         Write-Log "refusing to send password: unexpected form action '$action'"
         return $false
     }
@@ -244,7 +251,7 @@ function Invoke-Check {
         $resp = $null; $err = ''
         try { $resp = Invoke-Http -Uri $action -FormData $values -Referer 'https://wifi.utm.my/' -TimeoutSec 20 }
         catch { $err = $_.Exception.Message }
-        Start-Sleep -Seconds 3
+        Start-Sleep -Seconds $SettleDelay
         if (Test-Online) {
             $info = if ($resp) { "response $($resp.Status) $($resp.Url)" } else { 'no response' }
             Write-Log "logged in as $user (attempt $attempt, $info)"
@@ -254,7 +261,7 @@ function Invoke-Check {
         if ($msg.Length -gt 200) { $msg = $msg.Substring(0, 200) }
         $code = if ($resp) { $resp.Status } else { 'none' }
         Write-Log "login attempt $attempt failed (response $code): $msg"
-        Start-Sleep -Seconds (5 * $attempt)
+        Start-Sleep -Seconds ($RetryDelay * $attempt)
     }
     return $false
 }
