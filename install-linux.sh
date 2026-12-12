@@ -1,0 +1,79 @@
+#!/bin/bash
+# Install UTMWiFi auto-login on Linux as a systemd *user* service (no sudo).
+#
+# Usage:  ./install-linux.sh             install or update (asks for UTMID + password
+#                                        only if no credentials are stored yet)
+#         ./install-linux.sh --reset     install and ask for credentials again
+#         ./install-linux.sh uninstall   stop, disable, remove unit, script and credentials
+#
+# Installed files:
+#   script       ~/.local/share/utmwifi-autologin/utmwifi-login.sh
+#   credentials  ~/.config/utmwifi-autologin/utm-{user,pass}.cred
+#                (systemd-creds --user: encrypted with this host's key/TPM, readable
+#                 only by this user on this machine)
+#   unit         ~/.config/systemd/user/utmwifi-autologin.service
+#   logs         journalctl --user -u utmwifi-autologin
+#
+# Requires systemd >= 256 (for `systemd-creds --user`). To keep it running while you
+# are logged out:  loginctl enable-linger "$USER"
+set -eu
+
+NAME="utmwifi-autologin"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+DEST="$HOME/.local/share/$NAME"
+CONF="$HOME/.config/$NAME"
+UNIT="$HOME/.config/systemd/user/$NAME.service"
+
+if [ "${1:-}" = uninstall ]; then
+    systemctl --user disable --now "$NAME.service" 2>/dev/null || true
+    rm -f "$UNIT" "$DEST/utmwifi-login.sh"; rm -rf "$CONF"
+    rmdir "$DEST" 2>/dev/null || true
+    systemctl --user daemon-reload
+    echo "Removed service, script and credentials."
+    exit 0
+fi
+
+mkdir -p "$DEST" "$CONF" "$(dirname "$UNIT")"
+chmod 700 "$CONF"
+if [ "$HERE" != "$DEST" ]; then
+    install -m 755 "$HERE/utmwifi-login.sh" "$DEST/utmwifi-login.sh"
+fi
+
+if [ "${1:-}" = --reset ] || [ ! -s "$CONF/utm-user.cred" ] || [ ! -s "$CONF/utm-pass.cred" ]; then
+    read -r -p "UTMID: " user
+    read -r -s -p "Password: " pass; echo
+    printf '%s' "$user" | tr '[:upper:]' '[:lower:]' \
+        | systemd-creds encrypt --user --name=utm-user - "$CONF/utm-user.cred"
+    printf '%s' "$pass" | systemd-creds encrypt --user --name=utm-pass - "$CONF/utm-pass.cred"
+    unset pass
+    chmod 600 "$CONF"/*.cred
+else
+    echo "Keeping stored credentials (use --reset to change them)."
+fi
+
+cat > "$UNIT" <<EOF
+[Unit]
+Description=UTMWiFi captive-portal auto-login (checks every 30 s)
+ConditionPathExists=%h/.config/$NAME/utm-pass.cred
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+LoadCredentialEncrypted=utm-user:%h/.config/$NAME/utm-user.cred
+LoadCredentialEncrypted=utm-pass:%h/.config/$NAME/utm-pass.cred
+# A loop instead of a 30 s timer: a timer would add "Started/Finished" journal lines every run.
+ExecStart=/bin/bash -c 'while :; do /bin/bash %h/.local/share/$NAME/utmwifi-login.sh; sleep 30; done'
+Restart=always
+RestartSec=10
+Nice=10
+
+[Install]
+WantedBy=default.target
+EOF
+
+systemctl --user daemon-reload
+systemctl --user enable "$NAME.service"
+systemctl --user restart "$NAME.service"
+sleep 2
+systemctl --user --no-pager status "$NAME.service" | head -n 5
+echo "Logs:  journalctl --user -u $NAME -f"

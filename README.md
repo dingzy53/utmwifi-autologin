@@ -1,0 +1,169 @@
+# utmwifi-autologin
+
+Automatically logs back in to the **UTMWiFi** captive portal on campus. The network
+signs clients out at random. This tool notices within about 30 seconds and logs in
+again, so long-running jobs aren't cut off.
+
+One shell script (`bash` + `curl`) works on both **macOS** and **Linux**. Each
+platform has its own installer.
+
+> Unofficial personal tool. Not affiliated with or endorsed by UTM. Use only your
+> own UTMID and follow the university's network policies.
+
+## How it works
+
+Every 30 seconds:
+
+1. Request `http://captive.apple.com/hotspot-detect.html`. If the page says `Success`,
+   you're online, so do nothing.
+2. Otherwise the campus network redirects the request to `https://wifi.utm.my/?...`.
+   The redirect URL carries session parameters (`sip`, `mac`, `uip`, `client_mac`,
+   `dn`, `url`, `ssid`, …), and the portal page copies them into hidden form fields.
+3. Read the login form (`name="login"`) from that page: its `action` URL (currently
+   `https://smartzone22.utm.my:9998/SubscriberPortal/hotspotlogin`, a Ruckus SmartZone
+   endpoint) and the hidden fields.
+4. POST `username` (lowercased, as the portal does) and `password` together with the
+   hidden fields. Then check connectivity again, retrying up to 3 times.
+
+The form is parsed on every login, so the script follows small changes to the portal
+(new parameters, a different SmartZone host) without edits.
+
+### Safety
+
+- The password is only sent if the form's `action` is an `https://*.utm.my` URL.
+  On any other captive network the script refuses and logs why.
+- The password reaches `curl` through stdin (`--data-urlencode password@-`), so it
+  never appears in `ps` output.
+- Credentials are never stored in plain text:
+  - macOS: login Keychain item, service `utmwifi-autologin`.
+  - Linux: `systemd-creds --user` encrypted files. They are tied to the host key/TPM
+    and your user, and useless if copied elsewhere.
+
+## Install
+
+### Linux (systemd)
+
+Requirements: systemd ≥ 256, `curl`.
+
+```bash
+./install-linux.sh            # asks for UTMID + password the first time
+./install-linux.sh --reset    # change the stored credentials
+./install-linux.sh uninstall
+```
+
+The installer sets up a **systemd user service** (no root needed):
+
+| What        | Where |
+|-------------|-------|
+| script      | `~/.local/share/utmwifi-autologin/utmwifi-login.sh` |
+| credentials | `~/.config/utmwifi-autologin/utm-{user,pass}.cred` |
+| unit        | `~/.config/systemd/user/utmwifi-autologin.service` |
+| logs        | `journalctl --user -u utmwifi-autologin -f` |
+
+User services only run while you're logged in, unless lingering is on:
+`loginctl enable-linger "$USER"`.
+
+The service runs a `while … sleep 30` loop rather than a 30-second timer. A timer
+would add "Started/Finished" lines to the journal on every run.
+
+### macOS
+
+```bash
+./install-macos.sh            # asks for UTMID + password, and sudo once (see below)
+./install-macos.sh uninstall  # also turns macOS captive detection back on
+```
+
+| What        | Where |
+|-------------|-------|
+| script      | `~/.utmwifi/utmwifi-login.sh` |
+| credentials | login Keychain, service `utmwifi-autologin` |
+| agent       | `~/Library/LaunchAgents/local.utmwifi.autologin.plist` (every 30 s, on load and on network changes) |
+| logs        | `~/Library/Logs/utmwifi-autologin.log` |
+
+The script is installed outside `~/Documents`, `~/Desktop` and `~/Downloads`,
+because macOS privacy controls (TCC) stop launchd jobs from reading those folders.
+
+#### Important: macOS blocks scripts on captive networks
+
+By default, background auto-login **cannot work on macOS**. When macOS detects a
+captive portal, it sets that Wi-Fi interface's rank to **Never**. Until you log in
+through the system's popup window (the "Websheet"), the interface gets no global
+default route and normal programs can't use DNS. `curl` therefore fails with
+`Could not resolve host` / `No route to host`, even though the Wi-Fi link works.
+
+You can see it in the `configd` log:
+
+```
+[com.apple.captive:Controller] en0: SSID 'UTMWiFi' setting interface rank Never (no cache entry)
+[IPMonitor] SetInterfaceRank(en0) = Never (3)
+en0: WISPr detected on 'UTMWiFi'
+en0: Launching Websheet on SSID UTMWiFi ...
+```
+
+The installer therefore turns off macOS captive-portal detection:
+
+```bash
+sudo defaults write /Library/Preferences/SystemConfiguration/com.apple.captive.control Active -bool false
+sudo killall configd
+```
+
+Afterwards the Wi-Fi stays primary while the network is captive, the script can
+reach the portal, and the login popup no longer appears. To undo this by hand:
+
+```bash
+sudo defaults delete /Library/Preferences/SystemConfiguration/com.apple.captive.control Active
+sudo killall configd
+```
+
+Linux has nothing like this: NetworkManager's connectivity check never removes routes.
+
+## Troubleshooting
+
+Run one check by hand with verbose output:
+
+```bash
+bash ~/.local/share/utmwifi-autologin/utmwifi-login.sh -v   # Linux
+bash ~/.utmwifi/utmwifi-login.sh -v                         # macOS
+```
+
+Test the form parsing without sending anything:
+
+```bash
+DRY_RUN=1 UTM_USER=x UTM_PASS=y PROBE='https://wifi.utm.my/?sip=1&mac=2' ./utmwifi-login.sh -v
+```
+
+| Log message | Meaning |
+|---|---|
+| *(nothing)* | Online. Successful checks aren't logged. |
+| `probe failed (curl rc=6) Could not resolve host` | No DNS. Off campus, Wi-Fi off, or on macOS the captive rank problem above. Repeats are logged once. |
+| `captive detected: [... -> https://wifi.utm.my/?...]` | Portal found; a login follows. |
+| `logged in as <id> (attempt N ...)` | Success. |
+| `login attempt N failed (...)` | Rejected. The first 200 characters of the portal's reply are logged (wrong password, account issue, …). |
+| `no UTM login form found` | Captive, but not the UTM portal, or the portal page changed. |
+| `refusing to send password: unexpected form action` | The form points outside `*.utm.my`. |
+| `no credentials` | Run the installer again. |
+
+macOS diagnostics:
+
+- `scutil --nwi` should list `en0` as `Reachable`.
+- `route -n get default` should show a gateway on `en0`.
+- To read the `configd` log in zsh, use the full path, because zsh has a built-in
+  `log` command: `/usr/bin/log show --last 5m --style compact --process configd`.
+
+Other things that can break networking on a Mac:
+
+- A VPN or mesh client (e.g. Tailscale) that is half-uninstalled and still running,
+  for example Homebrew's `tailscaled` left behind after the app was removed. Check
+  with `pgrep -fl tailscale`. Stop it before uninstalling
+  (`sudo brew services stop tailscale`).
+- A wired link (e.g. Thunderbolt Bridge) ordered above Wi-Fi in
+  *System Settings → Network → Set Service Order*.
+
+## Limitations
+
+- After a sign-out there's a gap of up to ~30 s before the next check, plus a few
+  seconds to log in. Requests in that window still fail, so long jobs should retry
+  network calls.
+- A sleeping machine drops off the network. On macOS, wrap long jobs in
+  `caffeinate -i <command>`.
+- Every device is a separate client: each machine needs its own install.

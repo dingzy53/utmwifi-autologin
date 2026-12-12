@@ -1,0 +1,4 @@
+*.cred
+*.log
+*.last
+.DS_Store
