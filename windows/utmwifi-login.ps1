@@ -85,9 +85,12 @@ function Add-LogLine([string]$Message) {
 }
 
 # Off campus every check fails the same way: log a failure only when it changes.
+# Numbers are ignored when comparing: curl's messages carry timings
+# ("after 2008 ms") that differ on every attempt.
 function Add-LogLineOnce([string]$Message) {
-    if ($script:ShowOutput -or $Message -ne $script:LastFailure) { Add-LogLine $Message }
-    $script:LastFailure = $Message
+    $key = $Message -replace '\d+', '#'
+    if ($script:ShowOutput -or $key -ne $script:LastFailure) { Add-LogLine $Message }
+    $script:LastFailure = $key
 }
 
 function Limit-Log {

@@ -157,7 +157,14 @@ try {
     $env:LOCALAPPDATA = $Work; $env:PROBE = 'http://127.0.0.1:1/'
     $loop = Start-Process -FilePath $Shell -PassThru -NoNewWindow -ArgumentList @(
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$Script`"", '-Loop', '-Interval', '1')
-    Start-Sleep -Seconds 5
+    # On Windows a refused loopback connect takes ~2 s (SYN retries), and each
+    # check probes twice, so wait for the first failure line (up to 60 s), then
+    # give the loop time for several more checks before counting.
+    $deadline = (Get-Date).AddSeconds(60)
+    while ((Get-Date) -lt $deadline -and -not ((Get-Log) -match 'probe failed')) {
+        Start-Sleep -Milliseconds 500
+    }
+    Start-Sleep -Seconds 12
     Stop-Process -Id $loop.Id -Force
     $n = @((Get-Log) -split "`n" | Where-Object { $_ -match 'probe failed' }).Count
     if ($n -eq 1) { Pass 'loop + unreachable: repeated failure logged once' }
