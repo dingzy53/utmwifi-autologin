@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+  workflow_dispatch:
+  workflow_call:        # reused by release.yml: no release without green tests
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint (shellcheck, PSScriptAnalyzer)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: shellcheck
+        run: shellcheck -x ./*.sh tests/*.sh scripts/*.sh
+
+      - name: Python syntax
+        run: python3 -m py_compile tests/mock_portal.py
+
+      - name: PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          Set-PSRepository PSGallery -InstallationPolicy Trusted
+          Install-Module PSScriptAnalyzer -Scope CurrentUser -Force
+          $r = Invoke-ScriptAnalyzer -Path . -Recurse -Settings ./PSScriptAnalyzerSettings.psd1
+          $r | Format-Table -AutoSize RuleName, Severity, ScriptName, Line, Message -Wrap | Out-String -Width 220 | Write-Host
+          if ($r) { exit 1 }
+
+      - name: PowerShell scripts are ASCII (Windows PowerShell 5.1 reads BOM-less files as ANSI)
+        run: |
+          if grep -nP '[^\x00-\x7F]' windows/*.ps1 tests/*.ps1; then exit 1; fi
+
+  test-bash:
+    name: bash script (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash tests/test_unix.sh
+
+  test-powershell:
+    name: PowerShell script (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, exe: powershell, label: Windows PowerShell 5.1 }
+          - { os: windows-latest, exe: pwsh,       label: PowerShell 7 on Windows }
+          - { os: ubuntu-latest,  exe: pwsh,       label: PowerShell 7 on Linux }
+          - { os: macos-latest,   exe: pwsh,       label: PowerShell 7 on macOS }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - shell: bash
+        run: ${{ matrix.exe }} -NoProfile -ExecutionPolicy Bypass -File tests/test_powershell.ps1
+
+  install-windows:
+    name: Install / uninstall (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - shell: bash
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests/test_install_windows.ps1
+
+  install-macos:
+    name: Install / uninstall (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash tests/test_install_macos.sh

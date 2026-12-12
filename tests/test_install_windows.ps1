@@ -1,0 +1,48 @@
+<#
+.SYNOPSIS
+    Install/uninstall test for windows/install-windows.ps1 (run on a Windows CI machine).
+
+.DESCRIPTION
+    Pre-creates the DPAPI credential file so the installer does not prompt, installs,
+    checks the scheduled task and the stored credentials, then uninstalls and checks
+    that everything is gone. Changes the current user's scheduled tasks: meant for
+    disposable CI machines.
+#>
+$ErrorActionPreference = 'Stop'
+$TaskName  = 'UTMWiFi Auto-Login'
+$AppDir    = Join-Path $env:LOCALAPPDATA 'utmwifi-autologin'
+$CredFile  = Join-Path $AppDir 'credential.xml'
+$Installer = Join-Path (Split-Path -Parent $PSScriptRoot) 'windows\install-windows.ps1'
+$script:Failed = 0
+function Check([bool]$Ok, [string]$Name) {
+    if ($Ok) { Write-Host "PASS  $Name" } else { Write-Host "FAIL  $Name"; $script:Failed++ }
+}
+
+# Credentials as the installer would save them.
+New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
+$secure = ConvertTo-SecureString 'ci-secret' -AsPlainText -Force
+New-Object System.Management.Automation.PSCredential ('ciuser', $secure) | Export-Clixml $CredFile
+
+& $Installer
+$task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+Check ($null -ne $task) 'task registered'
+if ($task) {
+    $a = $task.Actions[0]
+    Check ($a.Execute -eq 'conhost.exe' -and $a.Arguments -like '--headless powershell.exe*-Loop') 'task runs the script hidden, in -Loop mode'
+    Check ($task.Settings.MultipleInstances -eq 'IgnoreNew') 'task ignores new instances while running'
+    Check ($task.Settings.ExecutionTimeLimit -eq 'PT0S') 'task has no time limit'
+    Check ($task.Principal.RunLevel -eq 'Limited') 'task runs without admin rights'
+    Write-Host "      triggers: $(($task.Triggers | ForEach-Object { $_.CimClass.CimClassName }) -join ', ')"
+}
+Check (Test-Path (Join-Path $AppDir 'utmwifi-login.ps1')) 'script copied'
+$c = Import-Clixml $CredFile
+Check ($c.UserName -eq 'ciuser' -and $c.GetNetworkCredential().Password -eq 'ci-secret') 'credentials decrypt (DPAPI)'
+Check ((Get-Content $CredFile -Raw) -notmatch 'ci-secret') 'password not stored in plain text'
+
+& $Installer -Uninstall
+Check ($null -eq (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue)) 'uninstall removes the task'
+Check (-not (Test-Path $AppDir)) 'uninstall removes the files and credentials'
+
+Write-Host ''
+if ($script:Failed -eq 0) { Write-Host 'All install tests passed.' } else { Write-Host "$($script:Failed) install test(s) failed." }
+exit $script:Failed

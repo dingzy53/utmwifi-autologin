@@ -17,9 +17,11 @@ if [ "${1:-}" = uninstall ]; then
     launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
     rm -f "$PLIST"; rm -rf "$DEST"
     security delete-generic-password -s "$KC_SERVICE" >/dev/null 2>&1 || true
-    echo "Re-enabling macOS captive portal detection (sudo)..."
-    sudo defaults delete /Library/Preferences/SystemConfiguration/com.apple.captive.control Active 2>/dev/null || true
-    sudo killall configd || true
+    if [ "${UTMWIFI_SKIP_CAPTIVE:-0}" != 1 ]; then
+        echo "Re-enabling macOS captive portal detection (sudo)..."
+        sudo defaults delete /Library/Preferences/SystemConfiguration/com.apple.captive.control Active 2>/dev/null || true
+        sudo killall configd || true
+    fi
     echo "Removed. (Log left at $LOG)"
     exit 0
 fi
@@ -33,9 +35,12 @@ unset pass
 
 # macOS ranks a captive Wi-Fi "Never" (no default route, no DNS for normal apps)
 # until you log in through its popup. Turn that off so this script can reach the portal.
-echo "Disabling macOS captive portal detection (needs sudo)..."
-sudo defaults write /Library/Preferences/SystemConfiguration/com.apple.captive.control Active -bool false
-sudo killall configd || true
+# UTMWIFI_SKIP_CAPTIVE=1 skips this (CI only: restarting configd drops the runner's network).
+if [ "${UTMWIFI_SKIP_CAPTIVE:-0}" != 1 ]; then
+    echo "Disabling macOS captive portal detection (needs sudo)..."
+    sudo defaults write /Library/Preferences/SystemConfiguration/com.apple.captive.control Active -bool false
+    sudo killall configd || true
+fi
 
 mkdir -p "$DEST" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
 install -m 755 "$HERE/utmwifi-login.sh" "$DEST/utmwifi-login.sh"

@@ -15,6 +15,9 @@
 #
 # Dry run (sends nothing):
 #   DRY_RUN=1 UTM_USER=x UTM_PASS=y PROBE='https://wifi.utm.my/?sip=1' ./utmwifi-login.sh -v
+#
+# Test-only overrides (see README, Tests): UTMWIFI_ACTION_PATTERN, UTMWIFI_SETTLE_DELAY,
+# UTMWIFI_RETRY_DELAY.
 
 set -u
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
@@ -99,10 +102,12 @@ fi
 # 2. Read the form: action URL and hidden fields (the portal fills them from the redirect).
 action=$(tr '\n' ' ' < "$PAGE" | grep -Eo '<form[^>]*name="login"[^>]*>' | head -n1 \
          | sed -n 's/.*action="\([^"]*\)".*/\1/p' | tr -d '[:space:]')
-case "$action" in
-    https://*.utm.my:*/*|https://*.utm.my/*) ;;
-    *) log "refusing to send password: unexpected form action '$action'"; exit 1 ;;
-esac
+# UTMWIFI_ACTION_PATTERN (extended regex) exists only so the tests can use a local mock portal.
+ACTION_PATTERN="${UTMWIFI_ACTION_PATTERN:-^https://[A-Za-z0-9.-]+\.utm\.my(:[0-9]+)?/}"
+if ! printf '%s' "$action" | grep -Eq "$ACTION_PATTERN"; then
+    log "refusing to send password: unexpected form action '$action'"
+    exit 1
+fi
 
 field() {
     grep -Eo "<input[^>]*name=\"$1\"[^>]*>" "$PAGE" | head -n1 \
@@ -144,13 +149,13 @@ for attempt in 1 2 3; do
     code=$(printf '%s' "$pass" | curl -s -L --max-redirs 6 -m 20 --noproxy '*' -A "$UA" \
              -e "https://wifi.utm.my/" -o "$WORK/resp.html" -w '%{http_code} %{url_effective}' \
              "$@" --data-urlencode "password@-" "$action")
-    sleep 3
+    sleep "${UTMWIFI_SETTLE_DELAY:-3}"
     if online; then
         log "logged in as $user (attempt $attempt, response $code)"
         exit 0
     fi
     msg=$(sed 's/<[^>]*>/ /g' "$WORK/resp.html" 2>/dev/null | tr -s ' \t\r\n' ' ' | cut -c1-200)
     log "login attempt $attempt failed (response $code): $msg"
-    sleep $((attempt * 5))
+    sleep $((attempt * ${UTMWIFI_RETRY_DELAY:-5}))   # tests set UTMWIFI_RETRY_DELAY=0
 done
 exit 1

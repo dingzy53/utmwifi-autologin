@@ -33,6 +33,12 @@ if [ "${1:-}" = uninstall ]; then
     exit 0
 fi
 
+sdver="$(systemctl --version 2>/dev/null | awk 'NR==1 {print $2}')"
+if [ -z "$sdver" ] || [ "${sdver%%.*}" -lt 256 ] 2>/dev/null; then
+    echo "systemd ${sdver:-not found}: need systemd >= 256 for 'systemd-creds --user'." >&2
+    exit 1
+fi
+
 mkdir -p "$DEST" "$CONF" "$(dirname "$UNIT")"
 chmod 700 "$CONF"
 if [ "$HERE" != "$DEST" ]; then
