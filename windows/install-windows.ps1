@@ -40,12 +40,20 @@ $LogFile  = Join-Path $AppDir 'utmwifi-autologin.log'
 if ($Uninstall) {
     Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
-    # The loop runs as powershell.exe; stop only the one running our script.
-    Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" |
-        Where-Object { $_.CommandLine -like "*$Script*" } |
-        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-    Remove-Item -Recurse -Force $AppDir -ErrorAction SilentlyContinue
-    Write-Host 'Removed the scheduled task, script, credentials and log.'
+    # The loop runs as conhost.exe -> powershell.exe; stop every process whose command
+    # line names our script (and nothing else), then wait until they have exited.
+    $procs = @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine -like "*$Script*" })
+    foreach ($p in $procs) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+    foreach ($p in $procs) { Wait-Process -Id $p.ProcessId -Timeout 10 -ErrorAction SilentlyContinue }
+    for ($i = 0; $i -lt 5 -and (Test-Path $AppDir); $i++) {
+        Remove-Item -Recurse -Force $AppDir -ErrorAction SilentlyContinue
+        if (Test-Path $AppDir) { Start-Sleep -Seconds 1 }
+    }
+    if (Test-Path $AppDir) {
+        Write-Host "Removed the scheduled task, but could not delete $AppDir; delete it by hand."
+    } else {
+        Write-Host 'Removed the scheduled task, script, credentials and log.'
+    }
     return
 }
 
@@ -66,7 +74,8 @@ if ($Reset -or -not (Test-Path $CredFile)) {
 # Scheduled task: hidden console, -Loop, watchdog trigger every 5 minutes.
 $psArgs = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$Script`" -Loop"
 $action = New-ScheduledTaskAction -Execute 'conhost.exe' `
-          -Argument "--headless powershell.exe $psArgs" -WorkingDirectory $AppDir
+          -Argument "--headless powershell.exe $psArgs" -WorkingDirectory $env:USERPROFILE
+          # (not $AppDir: a running task's working directory cannot be deleted on uninstall)
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) `
            -RepetitionInterval (New-TimeSpan -Minutes 5)
 $settings = New-ScheduledTaskSettingsSet `

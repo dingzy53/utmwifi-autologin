@@ -78,9 +78,13 @@ function Invoke-Script([hashtable]$Env = @{}, [string[]]$Arguments = @('-Show'))
         $saved[$k] = [Environment]::GetEnvironmentVariable($k)
         [Environment]::SetEnvironmentVariable($k, $(if ($vars[$k] -eq '') { $null } else { $vars[$k] }))
     }
+    $eap = $ErrorActionPreference
     try {
+        # Continue: in 5.1, stderr from a native program under "Stop" would throw.
+        $ErrorActionPreference = 'Continue'
         $out = & $Shell -NoProfile -ExecutionPolicy Bypass -File $Script @Arguments 2>&1 | Out-String
     } finally {
+        $ErrorActionPreference = $eap
         foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
     }
     $out

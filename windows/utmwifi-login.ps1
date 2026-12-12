@@ -73,22 +73,20 @@ $RetryDelay  = if ($env:UTMWIFI_RETRY_DELAY)  { [int]$env:UTMWIFI_RETRY_DELAY } 
 $Curl = if ($env:CURL) { $env:CURL }
          elseif ($env:SystemRoot) { Join-Path $env:SystemRoot 'System32\curl.exe' }
          else { 'curl' }   # PowerShell 7 on Linux/macOS (used by the tests)
-# Text piped to curl.exe (the secret config, see Invoke-Http) must be UTF-8 without BOM;
-# Windows PowerShell 5.1 defaults to ASCII, which would mangle non-ASCII passwords.
-$OutputEncoding = New-Object System.Text.UTF8Encoding $false
 
 New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
 $script:LastFailure = $null
+$script:ShowOutput = [bool]$Show
 
-function Write-Log([string]$Message) {
+function Add-LogLine([string]$Message) {
     $line = '{0} {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message
     Add-Content -Path $LogFile -Value $line -Encoding UTF8
-    if ($Show) { Write-Host $Message }
+    if ($script:ShowOutput) { Write-Host $Message }
 }
 
 # Off campus every check fails the same way: log a failure only when it changes.
-function Write-LogOnce([string]$Message) {
-    if ($Show -or $Message -ne $script:LastFailure) { Write-Log $Message }
+function Add-LogLineOnce([string]$Message) {
+    if ($script:ShowOutput -or $Message -ne $script:LastFailure) { Add-LogLine $Message }
     $script:LastFailure = $Message
 }
 
@@ -135,10 +133,26 @@ function Invoke-Http {
             }
         }
         $config += ('url = {0}' -f (ConvertTo-CurlQuoted $Uri))
-        $out = ($config -join "`n") | & $Curl -K -
-        $rc = $LASTEXITCODE
+        # Start curl directly and write the config as UTF-8 bytes without BOM. Piping a
+        # string from Windows PowerShell 5.1 to a native program prepends a BOM, which
+        # curl reads as part of the first option name, whatever $OutputEncoding says.
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $Curl
+        $psi.Arguments = '-K -'
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        $psi.RedirectStandardInput = $true
+        $psi.RedirectStandardOutput = $true
+        $proc = [System.Diagnostics.Process]::Start($psi)
+        $bytes = (New-Object System.Text.UTF8Encoding $false).GetBytes(($config -join "`n") + "`n")
+        $proc.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+        $proc.StandardInput.Close()
+        $out = $proc.StandardOutput.ReadToEnd()
+        $proc.WaitForExit()
+        $rc = $proc.ExitCode
         if ($rc -ne 0) {
-            $msg = ((Get-Content $errFile -Raw) -replace '\s+', ' ').Trim()
+            # [string]: Get-Content -Raw of an empty file is not a string in 5.1.
+            $msg = ([string](Get-Content $errFile -Raw) -replace '\s+', ' ').Trim()
             throw "curl rc=${rc}: $msg"
         }
         $status, $final = ([string]$out).Split(' ', 2)
@@ -182,7 +196,7 @@ function Get-Credentials {
 # One check. Returns $true when online at the end.
 function Invoke-Check {
     if (Test-Online) {
-        if ($Show) { Write-Host 'online, nothing to do' }
+        if ($script:ShowOutput) { Write-Host 'online, nothing to do' }
         $script:LastFailure = $null
         return $true
     }
@@ -191,11 +205,11 @@ function Invoke-Check {
     try {
         $page = Invoke-Http -Uri $Probe
     } catch {
-        Write-LogOnce "probe failed: $($_.Exception.Message)"
+        Add-LogLineOnce "probe failed: $($_.Exception.Message)"
         return $false
     }
     $script:LastFailure = $null
-    Write-Log "captive detected: [http $($page.Status) -> $($page.Url)]"
+    Add-LogLine "captive detected: [http $($page.Status) -> $($page.Url)]"
     $html = $page.Content
 
     # Some access points redirect with an HTML/JS page instead of HTTP 302.
@@ -205,13 +219,13 @@ function Invoke-Check {
             $next = ConvertFrom-HtmlEntity $m.Value
             try {
                 $page = Invoke-Http -Uri $next; $html = $page.Content
-                Write-Log "followed page link $next [http $($page.Status) -> $($page.Url)]"
-            } catch { Write-Log "following $next failed: $($_.Exception.Message)" }
+                Add-LogLine "followed page link $next [http $($page.Status) -> $($page.Url)]"
+            } catch { Add-LogLine "following $next failed: $($_.Exception.Message)" }
         }
     }
     if (-not (Test-LoginForm $html)) {
         $start = ($html -replace '\s+', ' ')
-        Write-Log "offline but no UTM login form found; page starts: $($start.Substring(0, [Math]::Min(300, $start.Length)))"
+        Add-LogLine "offline but no UTM login form found; page starts: $($start.Substring(0, [Math]::Min(300, $start.Length)))"
         return $false
     }
 
@@ -221,14 +235,14 @@ function Invoke-Check {
     # UTMWIFI_ACTION_PATTERN (regex) exists only so the tests can use a local mock portal.
     $pattern = if ($env:UTMWIFI_ACTION_PATTERN) { $env:UTMWIFI_ACTION_PATTERN } else { '^https://[A-Za-z0-9.-]+\.utm\.my(:\d+)?/' }
     if ($action -notmatch $pattern) {
-        Write-Log "refusing to send password: unexpected form action '$action'"
+        Add-LogLine "refusing to send password: unexpected form action '$action'"
         return $false
     }
 
     # 3. Credentials.
     $cred = Get-Credentials
     if (-not $cred -or -not $cred[0] -or -not $cred[1]) {
-        Write-Log "no credentials: run install-windows.ps1 (expected $CredFile)"
+        Add-LogLine "no credentials: run install-windows.ps1 (expected $CredFile)"
         return $false
     }
     $user = $cred[0].ToLowerInvariant()   # the portal lowercases the ID
@@ -254,13 +268,13 @@ function Invoke-Check {
         Start-Sleep -Seconds $SettleDelay
         if (Test-Online) {
             $info = if ($resp) { "response $($resp.Status) $($resp.Url)" } else { 'no response' }
-            Write-Log "logged in as $user (attempt $attempt, $info)"
+            Add-LogLine "logged in as $user (attempt $attempt, $info)"
             return $true
         }
         $msg = if ($resp) { ($resp.Content -replace '<[^>]*>', ' ' -replace '\s+', ' ').Trim() } else { $err }
         if ($msg.Length -gt 200) { $msg = $msg.Substring(0, 200) }
         $code = if ($resp) { $resp.Status } else { 'none' }
-        Write-Log "login attempt $attempt failed (response $code): $msg"
+        Add-LogLine "login attempt $attempt failed (response $code): $msg"
         Start-Sleep -Seconds ($RetryDelay * $attempt)
     }
     return $false
@@ -277,7 +291,7 @@ if (-not $Loop) {
 
 while ($true) {
     try { [void](Invoke-Check) }
-    catch { Write-Log "unexpected error: $($_.Exception.Message)" }   # never let the loop die
+    catch { Add-LogLine "unexpected error: $($_.Exception.Message)" }   # never let the loop die
     Limit-Log
     Start-Sleep -Seconds $Interval
 }
