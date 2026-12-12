@@ -102,15 +102,21 @@ function ConvertTo-CurlQuoted([string]$s) { '"' + ($s -replace '\\', '\\' -repla
 
 # GET (or POST when -FormData is given) with curl.exe; follows redirects, bypasses any
 # proxy. Throws on network errors; HTTP error codes are returned, not thrown.
-# Every curl option, form fields and password included, is passed as a config file on
-# stdin ("-K -"), never as command-line arguments:
+# Every curl option, form fields and password included, goes to curl in a config file
+# ("-K file"), never as command-line arguments:
 #   - the password never appears on a command line that other processes can see;
 #   - it avoids Windows PowerShell 5.1's broken quoting of native arguments, and
 #     PowerShell on Unix expanding a bare "*" (for --noproxy) into file names.
+# Why a file and not stdin, like the bash version: .NET Framework (behind Windows
+# PowerShell 5.1) writes a byte-order mark into a child's stdin as soon as it opens it,
+# and curl then rejects the first option. The file lives in the user's %TEMP% (readable
+# only by this user, SYSTEM and administrators, who can decrypt the DPAPI credential
+# anyway), is written as UTF-8 without BOM and is deleted right after the request.
 function Invoke-Http {
     param([string]$Uri, [System.Collections.IDictionary]$FormData, [string]$Referer, [int]$TimeoutSec = 15)
     $bodyFile = [IO.Path]::GetTempFileName()
     $errFile  = [IO.Path]::GetTempFileName()
+    $cfgFile  = [IO.Path]::GetTempFileName()
     try {
         # Each element in parentheses: in PowerShell "," binds tighter than "+".
         $config = @(
@@ -133,20 +139,14 @@ function Invoke-Http {
             }
         }
         $config += ('url = {0}' -f (ConvertTo-CurlQuoted $Uri))
-        # Start curl directly and write the config as UTF-8 bytes without BOM. Piping a
-        # string from Windows PowerShell 5.1 to a native program prepends a BOM, which
-        # curl reads as part of the first option name, whatever $OutputEncoding says.
+        [IO.File]::WriteAllBytes($cfgFile, (New-Object System.Text.UTF8Encoding $false).GetBytes(($config -join "`n") + "`n"))
         $psi = New-Object System.Diagnostics.ProcessStartInfo
         $psi.FileName = $Curl
-        $psi.Arguments = '-K -'
+        $psi.Arguments = '-K "{0}"' -f $cfgFile
         $psi.UseShellExecute = $false
         $psi.CreateNoWindow = $true
-        $psi.RedirectStandardInput = $true
         $psi.RedirectStandardOutput = $true
         $proc = [System.Diagnostics.Process]::Start($psi)
-        $bytes = (New-Object System.Text.UTF8Encoding $false).GetBytes(($config -join "`n") + "`n")
-        $proc.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
-        $proc.StandardInput.Close()
         $out = $proc.StandardOutput.ReadToEnd()
         $proc.WaitForExit()
         $rc = $proc.ExitCode
@@ -162,7 +162,7 @@ function Invoke-Http {
             Content = [string](Get-Content $bodyFile -Raw -Encoding UTF8)
         }
     } finally {
-        Remove-Item $bodyFile, $errFile -Force -ErrorAction SilentlyContinue
+        Remove-Item $cfgFile, $bodyFile, $errFile -Force -ErrorAction SilentlyContinue
     }
 }
 

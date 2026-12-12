@@ -33,8 +33,9 @@ The form is parsed on every login, so the script follows small changes to the po
 
 - The password is only sent if the form's `action` is an `https://*.utm.my` URL.
   On any other captive network the script refuses and logs why.
-- The password reaches `curl` through stdin (`--data-urlencode password@-`), so it
-  never appears in `ps` output.
+- The password reaches `curl` through stdin (`--data-urlencode password@-`), or on
+  Windows through a short-lived config file, so it never appears in `ps` output or
+  in a process's command line.
 - Credentials are never stored in plain text:
   - macOS: login Keychain item, service `utmwifi-autologin`.
   - Linux: `systemd-creds --user` encrypted files. They are tied to the host key/TPM
@@ -155,8 +156,12 @@ How it runs:
 
 HTTP goes through the built-in `curl.exe` rather than `Invoke-WebRequest`. See
 [IPv6 on UTMWiFi](#ipv6-on-utmwifi) for why. Every curl option, the password
-included, reaches curl as a config file on stdin (`curl -K -`), never as
-command-line arguments.
+included, reaches curl as a config file (`curl -K <file>`), never as command-line
+arguments. The file is UTF-8 without BOM, sits in your `%TEMP%` (readable only by you,
+SYSTEM and administrators), and is deleted after each request. It isn't passed on
+stdin, as the bash version does, because .NET Framework (which Windows PowerShell 5.1
+runs on) writes a byte-order mark into a child's stdin, and curl then rejects the
+first option.
 
 ## Troubleshooting
 
