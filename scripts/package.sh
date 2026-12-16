@@ -20,9 +20,9 @@ stage() {  # stage <platform> <files...>: copy files into build/utmwifi-autologi
     mkdir -p "$dir"
     cp "$@" "$dir/"
 }
-stage linux   utmwifi-login.sh install-linux.sh README.md
-stage macos   utmwifi-login.sh install-macos.sh README.md
-stage windows windows/utmwifi-login.ps1 windows/install-windows.ps1 README.md
+stage linux   utmwifi-login.sh install-linux.sh README.md LICENSE
+stage macos   utmwifi-login.sh install-macos.sh README.md LICENSE
+stage windows windows/utmwifi-login.ps1 windows/install-windows.ps1 README.md LICENSE
 chmod 755 build/*/*.sh
 
 (

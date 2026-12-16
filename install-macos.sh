@@ -27,11 +27,11 @@ if [ "${1:-}" = uninstall ]; then
 fi
 
 # Credentials -> login Keychain. /usr/bin/security is allowed to read it without a prompt.
+# A trailing -w makes `security` prompt for the password itself, so it never appears
+# in a process's arguments.
 read -r -p "UTMID: " user
-read -r -s -p "Password: " pass; echo
 security add-generic-password -U -s "$KC_SERVICE" -a "$(printf '%s' "$user" | tr '[:upper:]' '[:lower:]')" \
-    -w "$pass" -T /usr/bin/security
-unset pass
+    -T /usr/bin/security -w
 
 # macOS ranks a captive Wi-Fi "Never" (no default route, no DNS for normal apps)
 # until you log in through its popup. Turn that off so this script can reach the portal.

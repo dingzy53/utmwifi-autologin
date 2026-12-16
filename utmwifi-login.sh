@@ -16,7 +16,7 @@
 # Dry run (sends nothing):
 #   DRY_RUN=1 UTM_USER=x UTM_PASS=y PROBE='https://wifi.utm.my/?sip=1' ./utmwifi-login.sh -v
 #
-# Test-only overrides (see README, Tests): UTMWIFI_ACTION_PATTERN, UTMWIFI_SETTLE_DELAY,
+# Test-only overrides (see README, Development): UTMWIFI_ACTION_PATTERN, UTMWIFI_SETTLE_DELAY,
 # UTMWIFI_RETRY_DELAY.
 
 set -u
