@@ -74,7 +74,7 @@ assert f["username"] == "testuser", f["username"]
 assert f["password"] == sys.argv[1], repr(f["password"])
 want = {"sip": "sz.example.test", "mac": "00:11:22:33:44:55", "uip": "192.0.2.10",
         "client_mac": "66:77:88:99:AA:BB", "dn": "sz.example.test",
-        "url": "http://captive.apple.com/hotspot-detect.html?a=1&b=2", "ssid": "UTMWiFi"}
+        "url": "http://captive.apple.com/hotspot-detect.html?a=1&b=2&q=O\x27Brien&quot;", "ssid": "UTMWiFi"}
 for k, v in want.items():
     assert f.get(k) == v, (k, f.get(k))
 ' "$PASSWORD"; then

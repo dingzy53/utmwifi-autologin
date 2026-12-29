@@ -123,7 +123,7 @@ try {
         username = 'testuser'; password = $Password
         sip = 'sz.example.test'; mac = '00:11:22:33:44:55'; uip = '192.0.2.10'
         client_mac = '66:77:88:99:AA:BB'; dn = 'sz.example.test'
-        url = 'http://captive.apple.com/hotspot-detect.html?a=1&b=2'; ssid = 'UTMWiFi'
+        url = 'http://captive.apple.com/hotspot-detect.html?a=1&b=2&q=O''Brien&quot;'; ssid = 'UTMWiFi'
     }
     $bad = @()
     if ($posts.Count -ne 1) { $bad += "expected 1 POST, got $($posts.Count)" }

@@ -176,7 +176,7 @@ function Test-Online {
 }
 
 function ConvertFrom-HtmlEntity([string]$s) {
-    $s -replace '&amp;', '&' -replace '&quot;', '"' -replace '&#039;', "'" -replace '&lt;', '<' -replace '&gt;', '>'
+    [Net.WebUtility]::HtmlDecode($s)
 }
 
 function Get-FieldValue([string]$Html, [string]$Name) {

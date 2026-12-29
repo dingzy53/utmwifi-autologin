@@ -122,7 +122,7 @@ fi
 field() {
     grep -Eo "<input[^>]*name=\"$1\"[^>]*>" "$PAGE" | head -n1 \
         | sed -n 's/.*value="\([^"]*\)".*/\1/p' \
-        | sed 's/&amp;/\&/g; s/&quot;/"/g; s/&#039;/'"'"'/g; s/&lt;/</g; s/&gt;/>/g'
+        | sed 's/&quot;/"/g; s/&#0*39;/'"'"'/g; s/&#[xX]0*27;/'"'"'/g; s/&lt;/</g; s/&gt;/>/g; s/&amp;/\&/g'
 }
 
 # 3. Credentials: test env vars > systemd credentials (Linux) > Keychain (macOS).

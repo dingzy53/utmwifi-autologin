@@ -31,7 +31,7 @@ SESSION = {
     "uip": "192.0.2.10",
     "client_mac": "66:77:88:99:AA:BB",
     "dn": "sz.example.test",
-    "url": "http://captive.apple.com/hotspot-detect.html?a=1&b=2",
+    "url": "http://captive.apple.com/hotspot-detect.html?a=1&b=2&q=O'Brien&quot;",
     "ssid": "UTMWiFi",
 }
 
