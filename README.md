@@ -114,8 +114,15 @@ instead of `Invoke-WebRequest` (see [IPv6](#ipv6-on-utmwifi)).
 Run one check with verbose output:
 
 ```bash
-bash ~/.local/share/utmwifi-autologin/utmwifi-login.sh -v   # Linux
-bash ~/.utmwifi/utmwifi-login.sh -v                         # macOS
+# Linux. The user manager must decrypt the installed credentials.
+conf="$HOME/.config/utmwifi-autologin"
+systemd-run --user --wait --pipe --collect \
+  -p "LoadCredentialEncrypted=utm-user:$conf/utm-user.cred" \
+  -p "LoadCredentialEncrypted=utm-pass:$conf/utm-pass.cred" \
+  /bin/bash "$HOME/.local/share/utmwifi-autologin/utmwifi-login.sh" -v
+
+# macOS
+bash ~/.utmwifi/utmwifi-login.sh -v
 ```
 
 ```powershell
