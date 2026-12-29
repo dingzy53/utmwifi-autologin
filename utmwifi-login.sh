@@ -62,7 +62,7 @@ log_once() {
 }
 
 online() {
-    curl -s -m 8 --noproxy '*' -A "$UA" -H 'Cache-Control: no-cache' "$PROBE" 2>/dev/null \
+    curl -q -s -m 8 --noproxy '*' -A "$UA" -H 'Cache-Control: no-cache' "$PROBE" 2>/dev/null \
         | grep -q '<TITLE>Success</TITLE>'
 }
 
@@ -77,7 +77,7 @@ trap 'rm -rf "$WORK"' EXIT
 PAGE="$WORK/portal.html"
 
 # 1. Follow the captive redirect to the login page.
-out=$(curl -sS -L --max-redirs 6 -m 15 --noproxy '*' -A "$UA" -o "$PAGE" \
+out=$(curl -q -sS -L --max-redirs 6 -m 15 --noproxy '*' -A "$UA" -o "$PAGE" \
         -w ' [http %{http_code} -> %{url_effective}]' "$PROBE" 2>&1); rc=$?
 if [ $rc -ne 0 ]; then
     log_once "probe failed (curl rc=$rc):$out"
@@ -92,7 +92,7 @@ has_form() { grep -q 'name="login"' "$PAGE" && grep -q 'hotspotlogin' "$PAGE"; }
 if ! has_form; then
     next=$(grep -Eo 'https?://[A-Za-z0-9.-]*utm\.my[^"'"'"' <>]*' "$PAGE" | head -n1 | sed 's/&amp;/\&/g')
     if [ -n "$next" ]; then
-        out=$(curl -sS -L --max-redirs 6 -m 15 --noproxy '*' -A "$UA" -o "$PAGE" \
+        out=$(curl -q -sS -L --max-redirs 6 -m 15 --noproxy '*' -A "$UA" -o "$PAGE" \
                 -w ' [http %{http_code} -> %{url_effective}]' "$next" 2>&1)
         log "followed page link $next (curl rc=$?):$out"
     fi
@@ -149,7 +149,8 @@ fi
 
 # 4. Log in; the password goes through stdin so it never shows in `ps`.
 for attempt in 1 2 3; do
-    code=$(printf '%s' "$pass" | curl -s -L --max-redirs 6 -m 20 --noproxy '*' -A "$UA" \
+    # Ignore curlrc and never follow POST redirects: 307/308 can replay the password.
+    code=$(printf '%s' "$pass" | curl -q -s -m 20 --noproxy '*' -A "$UA" \
              -e "https://wifi.utm.my/" -o "$WORK/resp.html" -w '%{http_code} %{url_effective}' \
              "$@" --data-urlencode "password@-" "$action")
     sleep "${UTMWIFI_SETTLE_DELAY:-3}"

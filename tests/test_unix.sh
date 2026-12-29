@@ -83,6 +83,18 @@ else
     fail "captive: username lowercased, password and hidden fields intact"
 fi
 
+# A 307 would replay the password at the redirect target. A user's curlrc may
+# also turn on redirect following even if the script doesn't ask for it.
+start_mock --redirect-307
+echo location > "$WORK/.curlrc"
+run_script CURL_HOME="$WORK" >/dev/null
+if [ "$(posts | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)))')" = 1 ] &&
+   grep -q 'logged in as testuser' "$WORK/log"; then
+    pass "redirect: password posted only to the form action"
+else
+    fail "redirect: password posted only to the form action"
+fi
+
 # --- 3. wrong password: three attempts, failure logged ------------------------
 start_mock
 out="$(run_script UTM_PASS=wrong)"

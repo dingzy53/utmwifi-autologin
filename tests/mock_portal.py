@@ -99,7 +99,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, b"not found", "text/plain")
         elif form.get("password") == self.server.password:
             state["logged_in"] = True
-            self._send(302, headers={"Location": "/logout.php?res=success"})
+            self._send(self.server.redirect, headers={"Location": "/logout.php?res=success"})
         else:
             self._send(200, b"<html><body>Login failed: wrong UTMID or password</body></html>")
 
@@ -114,6 +114,7 @@ def main():
     port, password = int(args[0]), os.environ["MOCK_PASSWORD"]
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     srv.password = password
+    srv.redirect = 307 if "--redirect-307" in args else 302
     srv.action = args[args.index("--action") + 1] if "--action" in args else None
     state["logged_in"] = "--logged-in" in args
     srv.serve_forever()

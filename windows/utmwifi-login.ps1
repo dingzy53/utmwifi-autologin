@@ -103,7 +103,7 @@ function Limit-Log {
 # Quote a value for a curl config file ("..." with \ and " escaped).
 function ConvertTo-CurlQuoted([string]$s) { '"' + ($s -replace '\\', '\\' -replace '"', '\"') + '"' }
 
-# GET (or POST when -FormData is given) with curl.exe; follows redirects, bypasses any
+# GET (or POST when -FormData is given) with curl.exe; follows GET redirects, bypasses any
 # proxy. Throws on network errors; HTTP error codes are returned, not thrown.
 # Every curl option, form fields and password included, goes to curl in a config file
 # ("-K file"), never as command-line arguments:
@@ -125,8 +125,6 @@ function Invoke-Http {
         $config = @(
             ('silent'),
             ('show-error'),
-            ('location'),
-            ('max-redirs = 6'),
             ('max-time = {0}' -f $TimeoutSec),
             ('noproxy = "*"'),
             ('user-agent = {0}' -f (ConvertTo-CurlQuoted $UA)),
@@ -135,6 +133,8 @@ function Invoke-Http {
             ('stderr = {0}' -f (ConvertTo-CurlQuoted $errFile)),
             ('write-out = "%{http_code} %{url_effective}"')
         )
+        # 307/308 can replay a POST at an unchecked URL. Verify login with a fresh probe.
+        if (-not $FormData) { $config += @('location', 'max-redirs = 6') }
         if ($Referer) { $config += ('referer = {0}' -f (ConvertTo-CurlQuoted $Referer)) }
         if ($FormData) {
             foreach ($kv in $FormData.GetEnumerator()) {
@@ -145,7 +145,7 @@ function Invoke-Http {
         [IO.File]::WriteAllBytes($cfgFile, (New-Object System.Text.UTF8Encoding $false).GetBytes(($config -join "`n") + "`n"))
         $psi = New-Object System.Diagnostics.ProcessStartInfo
         $psi.FileName = $Curl
-        $psi.Arguments = '-K "{0}"' -f $cfgFile
+        $psi.Arguments = '-q -K "{0}"' -f $cfgFile   # ignore curlrc
         $psi.UseShellExecute = $false
         $psi.CreateNoWindow = $true
         $psi.RedirectStandardOutput = $true

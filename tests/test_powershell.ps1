@@ -121,6 +121,13 @@ try {
     if ($bad.Count -eq 0) { Pass 'captive: username lowercased, password and hidden fields intact' }
     else { Fail 'captive: username lowercased, password and hidden fields intact' ($bad -join "`n") }
 
+    Start-Mock @('--redirect-307')
+    Set-Content -Path (Join-Path $Work '.curlrc') -Encoding ASCII -Value 'location'
+    $out = Invoke-Script @{ CURL_HOME = $Work }
+    if ((Get-Posts).Count -eq 1 -and (Get-Log) -match 'logged in as testuser') {
+        Pass 'redirect: password posted only to the form action'
+    } else { Fail 'redirect: password posted only to the form action' $out }
+
     # --- 3. wrong password: three attempts, failure logged --------------------
     Start-Mock
     $out = Invoke-Script @{ UTM_PASS = 'wrong' }

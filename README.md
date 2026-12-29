@@ -26,7 +26,8 @@ The form is parsed on every login, so small portal changes need no edits.
 ### Security
 
 - The password is sent only if the form's `action` is an `https://*.utm.my` URL.
-  On any other captive network the script refuses and logs why.
+  Both clients ignore the default curl config and never follow redirects on
+  this POST. A separate probe checks whether login worked.
 - The password never appears on a command line: curl gets it on stdin (Windows: in a
   short-lived config file in `%TEMP%`), and the macOS installer lets `security`
   prompt for it.
