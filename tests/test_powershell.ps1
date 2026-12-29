@@ -121,6 +121,13 @@ try {
     if ($bad.Count -eq 0) { Pass 'captive: username lowercased, password and hidden fields intact' }
     else { Fail 'captive: username lowercased, password and hidden fields intact' ($bad -join "`n") }
 
+    Start-Mock @('--multiline')
+    $out = Invoke-Script
+    $posts = Get-Posts
+    if ($posts.Count -eq 1 -and $posts[0].ssid -ceq "line1`r`nline2") {
+        Pass 'line breaks in a field stay inside the value'
+    } else { Fail 'line breaks in a field stay inside the value' $out }
+
     Start-Mock @('--redirect-307')
     Set-Content -Path (Join-Path $Work '.curlrc') -Encoding ASCII -Value 'location'
     $out = Invoke-Script @{ CURL_HOME = $Work }

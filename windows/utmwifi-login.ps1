@@ -100,8 +100,10 @@ function Limit-Log {
     }
 }
 
-# Quote a value for a curl config file ("..." with \ and " escaped).
-function ConvertTo-CurlQuoted([string]$s) { '"' + ($s -replace '\\', '\\' -replace '"', '\"') + '"' }
+# Curl reads one option per line, including for fields taken from the page.
+function ConvertTo-CurlQuoted([string]$s) {
+    '"' + ($s -replace '\\', '\\' -replace '"', '\"' -replace '\r', '\r' -replace '\n', '\n') + '"'
+}
 
 # GET (or POST when -FormData is given) with curl.exe; follows GET redirects, bypasses any
 # proxy. Throws on network errors; HTTP error codes are returned, not thrown.

@@ -112,6 +112,8 @@ def main():
     if not args or "MOCK_PASSWORD" not in os.environ:
         sys.exit(__doc__)
     port, password = int(args[0]), os.environ["MOCK_PASSWORD"]
+    if "--multiline" in args:
+        SESSION["ssid"] = "line1\r\nline2"
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     srv.password = password
     srv.redirect = 307 if "--redirect-307" in args else 302
