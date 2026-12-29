@@ -47,7 +47,7 @@ fi
 
 if [ "${1:-}" = --reset ] || [ ! -s "$CONF/utm-user.cred" ] || [ ! -s "$CONF/utm-pass.cred" ]; then
     read -r -p "UTMID: " user
-    read -r -s -p "Password: " pass; echo
+    IFS= read -r -s -p "Password: " pass; echo
     printf '%s' "$user" | tr '[:upper:]' '[:lower:]' \
         | systemd-creds encrypt --user --name=utm-user - "$CONF/utm-user.cred"
     printf '%s' "$pass" | systemd-creds encrypt --user --name=utm-pass - "$CONF/utm-pass.cred"

@@ -160,11 +160,12 @@ through. `curl` and browsers fall back to IPv4 instantly ("Happy Eyeballs"); .NE
 CI (`.github/workflows/ci.yml`) runs on Linux, macOS and Windows: shellcheck,
 PSScriptAnalyzer, the script tests against a local mock portal
 (`tests/mock_portal.py`, never the real one), and install/uninstall tests on macOS
-and Windows. The Linux installer isn't tested in CI: GitHub's runners have
-systemd 255.
+and Windows. Linux installer tests use a temporary home and stand-ins for
+`systemctl` and `systemd-creds`.
 
 ```bash
 bash tests/test_unix.sh
+bash tests/test_install_linux.sh
 pwsh -File tests/test_powershell.ps1
 ```
 
