@@ -135,6 +135,11 @@ try {
         Pass 'redirect: password posted only to the form action'
     } else { Fail 'redirect: password posted only to the form action' $out }
 
+    Start-Mock @('--action', "$Base/SubscriberPortal/hotspotlogin?field=[1-2]")
+    $out = Invoke-Script
+    if ((Get-Posts).Count -eq 1) { Pass 'literal URL: no expansion into multiple login requests' }
+    else { Fail 'literal URL: no expansion into multiple login requests' $out }
+
     # --- 3. wrong password: three attempts, failure logged --------------------
     Start-Mock
     $out = Invoke-Script @{ UTM_PASS = 'wrong' }

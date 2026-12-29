@@ -126,6 +126,7 @@ function Invoke-Http {
         # Each element in parentheses: in PowerShell "," binds tighter than "+".
         $config = @(
             ('silent'),
+            ('globoff'),
             ('show-error'),
             ('max-time = {0}' -f $TimeoutSec),
             ('noproxy = "*"'),

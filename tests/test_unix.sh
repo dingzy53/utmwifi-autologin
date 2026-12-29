@@ -95,6 +95,14 @@ else
     fail "redirect: password posted only to the form action"
 fi
 
+start_mock --action "$BASE/SubscriberPortal/hotspotlogin?field=[1-2]"
+run_script >/dev/null
+if [ "$(posts | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)))')" = 1 ]; then
+    pass "literal URL: no expansion into multiple login requests"
+else
+    fail "literal URL: no expansion into multiple login requests"
+fi
+
 # --- 3. wrong password: three attempts, failure logged ------------------------
 start_mock
 out="$(run_script UTM_PASS=wrong)"
