@@ -35,3 +35,11 @@ fi
 test "$(cat "$CONF/utm-user.cred")" = testuser
 test "$(cat "$CONF/utm-pass.cred")" = '  test password  '
 echo 'PASS  failed reset preserves the previous pair'
+
+# Model systemd's %h and $$ substitutions. Run one iteration with a stub login.
+UNIT="$HOME/.config/systemd/user/utmwifi-autologin.service"
+echo 'echo checked' > "$HOME/.local/share/utmwifi-autologin/utmwifi-login.sh"
+loop=$(sed -n "s/^ExecStart=\/bin\/bash -c '\(.*\)'$/\1/p" "$UNIT" | sed 's/\$\$/\$/g; s/sleep 30/break/')
+[[ "$loop" == *break* ]]
+test "$(bash -c "${loop//%h/$HOME}")" = checked
+echo 'PASS  service runs from a home with spaces'

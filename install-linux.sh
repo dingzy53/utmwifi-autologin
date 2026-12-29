@@ -76,7 +76,7 @@ Type=simple
 LoadCredentialEncrypted=utm-user:%h/.config/$NAME/utm-user.cred
 LoadCredentialEncrypted=utm-pass:%h/.config/$NAME/utm-pass.cred
 # A loop instead of a 30 s timer: a timer would add "Started/Finished" journal lines every run.
-ExecStart=/bin/bash -c 'while :; do /bin/bash %h/.local/share/$NAME/utmwifi-login.sh; sleep 30; done'
+ExecStart=/bin/bash -c 'while :; do /bin/bash "\$\$HOME/.local/share/$NAME/utmwifi-login.sh"; sleep 30; done'
 Restart=always
 RestartSec=10
 Nice=10
