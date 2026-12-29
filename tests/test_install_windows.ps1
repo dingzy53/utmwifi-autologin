@@ -41,7 +41,10 @@ Check ((Get-Content $CredFile -Raw) -notmatch 'ci-secret') 'password not stored 
 
 $keep = Join-Path $AppDir 'keep'
 New-Item -ItemType File -Path $keep | Out-Null
-& $Installer -Uninstall
+. $Installer -Uninstall
+Check (Test-LoginProcess @{ Name = 'powershell.exe'; CommandLine = "powershell.exe -File `"$Script`" -Loop" }) 'find the scheduled loop'
+Check (-not (Test-LoginProcess @{ Name = 'notepad.exe'; CommandLine = "notepad.exe `"$Script`"" })) 'ignore an editor with the script open'
+Check (-not (Test-LoginProcess @{ Name = 'powershell.exe'; CommandLine = "powershell.exe -File `"$Script.bak`" -Loop" })) 'ignore similar script names'
 Check ($null -eq (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue)) 'uninstall removes the task'
 Check (Test-Path $keep) 'uninstall leaves unrelated files alone'
 Check (-not (Test-Path $CredFile)) 'uninstall removes credentials'

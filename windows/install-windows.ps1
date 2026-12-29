@@ -37,12 +37,18 @@ $Script   = Join-Path $AppDir 'utmwifi-login.ps1'
 $CredFile = Join-Path $AppDir 'credential.xml'
 $LogFile  = Join-Path $AppDir 'utmwifi-autologin.log'
 
+function Test-LoginProcess($ProcessInfo) {
+    # Match the task's final arguments literally, including any brackets in the path.
+    $file = [regex]::Escape($Script)
+    $ProcessInfo.Name -in @('conhost.exe', 'powershell.exe') -and
+        $ProcessInfo.CommandLine -match ('\s-File\s+(?:"{0}"|{0})\s+-Loop\s*$' -f $file)
+}
+
 if ($Uninstall) {
     Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
-    # The loop runs as conhost.exe -> powershell.exe; stop every process whose command
-    # line names our script (and nothing else), then wait until they have exited.
-    $procs = @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine -like "*$Script*" })
+    # The task runs as conhost.exe -> powershell.exe. Leave editors and other scripts alone.
+    $procs = @(Get-CimInstance Win32_Process | Where-Object { Test-LoginProcess $_ })
     foreach ($p in $procs) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
     foreach ($p in $procs) { Wait-Process -Id $p.ProcessId -Timeout 10 -ErrorAction SilentlyContinue }
     foreach ($file in @($CredFile, $Script, $LogFile)) {
