@@ -89,7 +89,8 @@ The login popup then no longer appears. Uninstalling undoes it; by hand:
 
 > Tested in CI (Windows PowerShell 5.1 and PowerShell 7), not yet on campus.
 
-From the `windows` folder, no admin needed:
+Run these from the extracted Windows release folder or from `windows` in a
+clone. No admin rights are needed.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install-windows.ps1             # install / update
