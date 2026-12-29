@@ -80,7 +80,7 @@ $script:ShowOutput = [bool]$Show
 
 function Add-LogLine([string]$Message) {
     $line = '{0} {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message
-    Add-Content -Path $LogFile -Value $line -Encoding UTF8
+    Add-Content -LiteralPath $LogFile -Value $line -Encoding UTF8
     if ($script:ShowOutput) { Write-Host $Message }
 }
 
@@ -94,9 +94,9 @@ function Add-LogLineOnce([string]$Message) {
 }
 
 function Limit-Log {
-    if ((Test-Path $LogFile) -and (Get-Item $LogFile).Length -gt 1MB) {
-        $tail = Get-Content $LogFile -Tail 2000
-        Set-Content -Path $LogFile -Value $tail -Encoding UTF8
+    if ((Test-Path -LiteralPath $LogFile) -and (Get-Item -LiteralPath $LogFile).Length -gt 1MB) {
+        $tail = Get-Content -LiteralPath $LogFile -Tail 2000
+        Set-Content -LiteralPath $LogFile -Value $tail -Encoding UTF8
     }
 }
 
@@ -158,15 +158,15 @@ function Invoke-Http {
         $rc = $proc.ExitCode
         if ($rc -ne 0) {
             # [string]: Get-Content -Raw of an empty file is not a string in 5.1.
-            $msg = ([string](Get-Content $errFile -Raw) -replace '\s+', ' ').Trim()
+            $msg = ([string](Get-Content -LiteralPath $errFile -Raw) -replace '\s+', ' ').Trim()
             throw "curl rc=${rc}: $msg"
         }
         [pscustomobject]@{
             Status  = [int]$out
-            Content = [string](Get-Content $bodyFile -Raw -Encoding UTF8)
+            Content = [string](Get-Content -LiteralPath $bodyFile -Raw -Encoding UTF8)
         }
     } finally {
-        Remove-Item $cfgFile, $bodyFile, $errFile -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $cfgFile, $bodyFile, $errFile -Force -ErrorAction SilentlyContinue
     }
 }
 
@@ -190,8 +190,8 @@ function Test-LoginForm([string]$Html) { ($Html -match 'name="login"') -and ($Ht
 
 function Get-Credentials {
     if ($env:UTM_USER -and $env:UTM_PASS) { return @($env:UTM_USER, $env:UTM_PASS) }
-    if (Test-Path $CredFile) {
-        $c = Import-Clixml $CredFile   # decrypts with DPAPI (this user, this PC only)
+    if (Test-Path -LiteralPath $CredFile) {
+        $c = Import-Clixml -LiteralPath $CredFile   # decrypts with DPAPI (this user, this PC only)
         return @($c.UserName, $c.GetNetworkCredential().Password)
     }
     return $null

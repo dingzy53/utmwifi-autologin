@@ -69,14 +69,14 @@ if ($Uninstall) {
 }
 
 New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
-Copy-Item -Force (Join-Path $PSScriptRoot 'utmwifi-login.ps1') $Script
+Copy-Item -Force -LiteralPath (Join-Path $PSScriptRoot 'utmwifi-login.ps1') -Destination $Script
 
 # Credentials (DPAPI-encrypted, this user + this PC only).
-if ($Reset -or -not (Test-Path $CredFile)) {
+if ($Reset -or -not (Test-Path -LiteralPath $CredFile)) {
     $user = Read-Host 'UTMID'
     $pass = Read-Host 'Password' -AsSecureString
     $cred = New-Object System.Management.Automation.PSCredential ($user.Trim().ToLowerInvariant(), $pass)
-    $cred | Export-Clixml -Path $CredFile
+    $cred | Export-Clixml -LiteralPath $CredFile
     Write-Host "Saved credentials to $CredFile (encrypted for $env:USERNAME on this PC)."
 } else {
     Write-Host 'Keeping stored credentials (use -Reset to change them).'
@@ -121,4 +121,4 @@ Write-Host "Installed scheduled task '$TaskName'. Running one check now:"
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Script -Show
 Write-Host ''
 Write-Host "Task state:  Get-ScheduledTask -TaskName '$TaskName' | Select-Object State"
-Write-Host "Log:         Get-Content '$LogFile' -Wait -Tail 20"
+Write-Host "Log:         Get-Content -LiteralPath '$LogFile' -Wait -Tail 20"

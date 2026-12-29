@@ -26,7 +26,7 @@ $Python = if ($OnWindows) { 'python' } else { 'python3' }
 $Password = 'p"a\ss w' + [char]0x00F6 + 'rd&=+%' + [char]0x5BC6 + [char]0x7801 + ' $HOME'
 
 Write-Host "PowerShell $($PSVersionTable.PSVersion) ($Shell)"
-$Work = Join-Path ([IO.Path]::GetTempPath()) ("utmwifi-test-" + [guid]::NewGuid())
+$Work = Join-Path ([IO.Path]::GetTempPath()) ("utmwifi-[test]-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $Work | Out-Null
 $LogFile = Join-Path $Work 'utmwifi-autologin/utmwifi-autologin.log'
 $script:MockProc = $null
@@ -61,9 +61,12 @@ function Get-Posts { @(Invoke-RestMethod -Uri "$Base/_posts" -TimeoutSec 5) }
 
 # Run one check with a fresh log; $Env is a hashtable of extra environment variables.
 function Invoke-Script([hashtable]$Env = @{}, [string[]]$Arguments = @('-Show')) {
-    Remove-Item $LogFile -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $LogFile -ErrorAction SilentlyContinue
     $vars = @{
         LOCALAPPDATA           = $Work
+        TMPDIR                 = $Work
+        TEMP                   = $Work
+        TMP                    = $Work
         PROBE                  = "$Base/hotspot-detect.html"
         UTM_USER               = 'TestUser'
         UTM_PASS               = $Password
@@ -89,7 +92,7 @@ function Invoke-Script([hashtable]$Env = @{}, [string[]]$Arguments = @('-Show'))
     }
     $out
 }
-function Get-Log { if (Test-Path $LogFile) { Get-Content $LogFile -Raw -Encoding UTF8 } else { '' } }
+function Get-Log { if (Test-Path -LiteralPath $LogFile) { Get-Content -LiteralPath $LogFile -Raw -Encoding UTF8 } else { '' } }
 
 try {
     if (-not $OnWindows) {
@@ -132,6 +135,8 @@ try {
     }
     if ($bad.Count -eq 0) { Pass 'captive: username lowercased, password and hidden fields intact' }
     else { Fail 'captive: username lowercased, password and hidden fields intact' ($bad -join "`n") }
+    if (Get-ChildItem -LiteralPath $Work -File -Filter '*.tmp') { Fail 'temporary files removed' }
+    else { Pass 'temporary files removed' }
 
     Start-Mock @('--multiline')
     $out = Invoke-Script
@@ -141,7 +146,7 @@ try {
     } else { Fail 'line breaks in a field stay inside the value' $out }
 
     Start-Mock @('--redirect-307')
-    Set-Content -Path (Join-Path $Work '.curlrc') -Encoding ASCII -Value 'location'
+    Set-Content -LiteralPath (Join-Path $Work '.curlrc') -Encoding ASCII -Value 'location'
     $out = Invoke-Script @{ CURL_HOME = $Work }
     if ((Get-Posts).Count -eq 1 -and (Get-Log) -match 'logged in as testuser') {
         Pass 'redirect: password posted only to the form action'
@@ -192,7 +197,7 @@ try {
 
     # --- 7. -Loop with an unreachable probe: failure logged once ------------
     Stop-Mock
-    Remove-Item $LogFile -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $LogFile -ErrorAction SilentlyContinue
     $env:LOCALAPPDATA = $Work; $env:PROBE = 'http://127.0.0.1:1/'
     $loop = Start-Process -FilePath $Shell -PassThru -NoNewWindow -ArgumentList @(
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$Script`"", '-Loop', '-Interval', '1')
@@ -210,7 +215,7 @@ try {
     else { Fail "loop + unreachable: repeated failure logged once (got $n)" (Get-Log) }
 } finally {
     Stop-Mock
-    Remove-Item -Recurse -Force $Work -ErrorAction SilentlyContinue
+    Remove-Item -Recurse -Force -LiteralPath $Work -ErrorAction SilentlyContinue
 }
 
 Write-Host ''
