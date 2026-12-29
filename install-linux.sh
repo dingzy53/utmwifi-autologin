@@ -48,11 +48,19 @@ fi
 if [ "${1:-}" = --reset ] || [ ! -s "$CONF/utm-user.cred" ] || [ ! -s "$CONF/utm-pass.cred" ]; then
     read -r -p "UTMID: " user
     IFS= read -r -s -p "Password: " pass; echo
+    if [ -z "$user" ] || [ -z "$pass" ]; then
+        echo "UTMID and password must not be empty." >&2
+        exit 1
+    fi
+    # Finish both encryptions before replacing either stored credential.
+    staged=$(mktemp -d "$CONF/.reset.XXXXXX")
+    trap 'rm -rf "$staged"' EXIT
     printf '%s' "$user" | tr '[:upper:]' '[:lower:]' \
-        | systemd-creds encrypt --user --name=utm-user - "$CONF/utm-user.cred"
-    printf '%s' "$pass" | systemd-creds encrypt --user --name=utm-pass - "$CONF/utm-pass.cred"
+        | systemd-creds encrypt --user --name=utm-user - "$staged/utm-user.cred"
+    printf '%s' "$pass" | systemd-creds encrypt --user --name=utm-pass - "$staged/utm-pass.cred"
     unset pass
-    chmod 600 "$CONF"/*.cred
+    chmod 600 "$staged"/*.cred
+    mv -f "$staged"/*.cred "$CONF/"
 else
     echo "Keeping stored credentials (use --reset to change them)."
 fi
