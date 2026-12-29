@@ -31,6 +31,9 @@
 param([switch]$Reset, [switch]$Uninstall)
 
 $ErrorActionPreference = 'Stop'
+if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
+    throw 'This installer requires Windows. Export-Clixml cannot encrypt credentials on this platform.'
+}
 $TaskName = 'UTMWiFi Auto-Login'
 $AppDir   = Join-Path $env:LOCALAPPDATA 'utmwifi-autologin'
 $Script   = Join-Path $AppDir 'utmwifi-login.ps1'

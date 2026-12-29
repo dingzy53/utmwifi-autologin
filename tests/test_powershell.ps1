@@ -92,6 +92,18 @@ function Invoke-Script([hashtable]$Env = @{}, [string[]]$Arguments = @('-Show'))
 function Get-Log { if (Test-Path $LogFile) { Get-Content $LogFile -Raw -Encoding UTF8 } else { '' } }
 
 try {
+    if (-not $OnWindows) {
+        # On Unix Export-Clixml writes an unencrypted password. Refuse before prompting.
+        $env:LOCALAPPDATA = $Work
+        $installer = Join-Path $Root 'windows/install-windows.ps1'
+        try {
+            & $installer
+            Fail 'Windows installer refused on Unix'
+        } catch {
+            if ($_.Exception.Message -match 'requires Windows') { Pass 'Windows installer refused on Unix' }
+            else { Fail 'Windows installer refused on Unix' $_.Exception.Message }
+        }
+    }
     # --- 1. already online: no login attempt --------------------------------
     Start-Mock @('--logged-in')
     $out = Invoke-Script
