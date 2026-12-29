@@ -165,6 +165,11 @@ try {
         Pass 'default pattern: only https://*.utm.my is allowed'
     } else { Fail 'default pattern: only https://*.utm.my is allowed' "$out`n$(Get-Log)" }
 
+    $out = Invoke-Script @{ UTM_USER = ''; UTM_PASS = '' }
+    if ((Get-Log) -match 'refusing to send password' -and (Get-Posts).Count -eq 0) {
+        Pass 'test pattern cannot authorize stored credentials'
+    } else { Fail 'test pattern cannot authorize stored credentials' $out }
+
     # --- 6. dry run sends nothing --------------------------------------------
     Start-Mock
     $out = Invoke-Script @{ DRY_RUN = '1' }

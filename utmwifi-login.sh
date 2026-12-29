@@ -106,7 +106,10 @@ fi
 action=$(tr '\n' ' ' < "$PAGE" | grep -Eo '<form[^>]*name="login"[^>]*>' | head -n1 \
          | sed -n 's/.*action="\([^"]*\)".*/\1/p' | tr -d '[:space:]')
 # UTMWIFI_ACTION_PATTERN (extended regex) exists only so the tests can use a local mock portal.
-ACTION_PATTERN="${UTMWIFI_ACTION_PATTERN:-^https://[A-Za-z0-9.-]+\.utm\.my(:[0-9]+)?/}"
+ACTION_PATTERN='^https://[A-Za-z0-9.-]+\.utm\.my(:[0-9]+)?/'
+if [ -n "${UTM_USER:-}" ] && [ -n "${UTM_PASS:-}" ] && [ -n "${UTMWIFI_ACTION_PATTERN:-}" ]; then
+    ACTION_PATTERN="$UTMWIFI_ACTION_PATTERN"
+fi
 if ! printf '%s' "$action" | grep -Eq "$ACTION_PATTERN"; then
     log "refusing to send password: unexpected form action"
     exit 1

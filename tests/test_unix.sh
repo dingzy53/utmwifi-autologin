@@ -138,6 +138,15 @@ else
     fail "default pattern: only https://*.utm.my is allowed"; cat "$WORK/log"
 fi
 
+printf '%s' testuser > "$WORK/utm-user"
+printf '%s' "$PASSWORD" > "$WORK/utm-pass"
+run_script UTM_USER= UTM_PASS= CREDENTIALS_DIRECTORY="$WORK" >/dev/null
+if grep -q 'refusing to send password' "$WORK/log" && [ "$(posts)" = "[]" ]; then
+    pass "test pattern cannot authorize stored credentials"
+else
+    fail "test pattern cannot authorize stored credentials"
+fi
+
 # --- 6. dry run sends nothing -------------------------------------------------
 start_mock
 out="$(run_script DRY_RUN=1)"

@@ -236,7 +236,10 @@ function Invoke-Check {
     $form = [regex]::Match(($html -replace '\r?\n', ' '), '<form[^>]*name="login"[^>]*>')
     $action = ([regex]::Match($form.Value, 'action="([^"]*)"').Groups[1].Value) -replace '\s', ''
     # UTMWIFI_ACTION_PATTERN (regex) exists only so the tests can use a local mock portal.
-    $pattern = if ($env:UTMWIFI_ACTION_PATTERN) { $env:UTMWIFI_ACTION_PATTERN } else { '^https://[A-Za-z0-9.-]+\.utm\.my(:\d+)?/' }
+    $pattern = '^https://[A-Za-z0-9.-]+\.utm\.my(:\d+)?/'
+    if ($env:UTM_USER -and $env:UTM_PASS -and $env:UTMWIFI_ACTION_PATTERN) {
+        $pattern = $env:UTMWIFI_ACTION_PATTERN
+    }
     if ($action -notmatch $pattern) {
         Add-LogLine 'refusing to send password: unexpected form action'
         return $false

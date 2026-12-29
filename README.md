@@ -169,7 +169,8 @@ pwsh -File tests/test_powershell.ps1
 ```
 
 `UTMWIFI_ACTION_PATTERN`, `UTMWIFI_SETTLE_DELAY` and `UTMWIFI_RETRY_DELAY` exist
-only for the tests.
+only for the tests. The action override requires both `UTM_USER` and `UTM_PASS`
+in the environment. Stored credentials always use the UTM domain check.
 
 Pushing a `v*` tag runs CI and, if it passes, publishes a release built by
 `scripts/package.sh`.
