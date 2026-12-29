@@ -78,7 +78,7 @@ PAGE="$WORK/portal.html"
 
 # 1. Follow the captive redirect to the login page.
 out=$(curl -q -sS -L --max-redirs 6 -m 15 --noproxy '*' -A "$UA" -o "$PAGE" \
-        -w ' [http %{http_code} -> %{url_effective}]' "$PROBE" 2>&1); rc=$?
+        -w ' [http %{http_code}]' "$PROBE" 2>&1); rc=$?
 if [ $rc -ne 0 ]; then
     log_once "probe failed (curl rc=$rc):$out"
     exit 0
@@ -93,12 +93,12 @@ if ! has_form; then
     next=$(grep -Eo 'https?://[A-Za-z0-9.-]*utm\.my[^"'"'"' <>]*' "$PAGE" | head -n1 | sed 's/&amp;/\&/g')
     if [ -n "$next" ]; then
         out=$(curl -q -sS -L --max-redirs 6 -m 15 --noproxy '*' -A "$UA" -o "$PAGE" \
-                -w ' [http %{http_code} -> %{url_effective}]' "$next" 2>&1)
-        log "followed page link $next (curl rc=$?):$out"
+                -w ' [http %{http_code}]' "$next" 2>&1)
+        log "followed page link (curl rc=$?):$out"
     fi
 fi
 if ! has_form; then
-    log "offline but no UTM login form found; page starts: $(tr -s ' \t\r\n' ' ' < "$PAGE" | cut -c1-300)"
+    log "offline but no UTM login form found"
     exit 0
 fi
 
@@ -108,7 +108,7 @@ action=$(tr '\n' ' ' < "$PAGE" | grep -Eo '<form[^>]*name="login"[^>]*>' | head 
 # UTMWIFI_ACTION_PATTERN (extended regex) exists only so the tests can use a local mock portal.
 ACTION_PATTERN="${UTMWIFI_ACTION_PATTERN:-^https://[A-Za-z0-9.-]+\.utm\.my(:[0-9]+)?/}"
 if ! printf '%s' "$action" | grep -Eq "$ACTION_PATTERN"; then
-    log "refusing to send password: unexpected form action '$action'"
+    log "refusing to send password: unexpected form action"
     exit 1
 fi
 
@@ -151,15 +151,14 @@ fi
 for attempt in 1 2 3; do
     # Ignore curlrc and never follow POST redirects: 307/308 can replay the password.
     code=$(printf '%s' "$pass" | curl -q -s -m 20 --noproxy '*' -A "$UA" \
-             -e "https://wifi.utm.my/" -o "$WORK/resp.html" -w '%{http_code} %{url_effective}' \
+             -e "https://wifi.utm.my/" -o /dev/null -w '%{http_code}' \
              "$@" --data-urlencode "password@-" "$action")
     sleep "${UTMWIFI_SETTLE_DELAY:-3}"
     if online; then
         log "logged in as $user (attempt $attempt, response $code)"
         exit 0
     fi
-    msg=$(sed 's/<[^>]*>/ /g' "$WORK/resp.html" 2>/dev/null | tr -s ' \t\r\n' ' ' | cut -c1-200)
-    log "login attempt $attempt failed (response $code): $msg"
+    log "login attempt $attempt failed (response $code)"
     sleep $((attempt * ${UTMWIFI_RETRY_DELAY:-5}))   # tests set UTMWIFI_RETRY_DELAY=0
 done
 exit 1

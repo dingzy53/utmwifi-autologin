@@ -134,7 +134,7 @@ DRY_RUN=1 UTM_USER=x UTM_PASS=y PROBE='https://wifi.utm.my/?sip=1&mac=2' ./utmwi
 | `probe failed (curl rc=6) Could not resolve host` | No DNS: off campus, Wi-Fi off, or the macOS captive rank above. Repeats are logged once. |
 | `captive detected: ...` | Portal found; logging in. |
 | `logged in as <id> (attempt N ...)` | Success. |
-| `login attempt N failed (...)` | Rejected; the start of the portal's reply is logged. |
+| `login attempt N failed (...)` | Still offline. Check the HTTP status and your credentials. Portal replies and redirect URLs may contain private data and are omitted. |
 | `no UTM login form found` | Captive, but not the UTM portal, or the page changed. |
 | `refusing to send password: unexpected form action` | The form points outside `*.utm.my`. |
 | `no credentials` | Run the installer again. |

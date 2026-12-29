@@ -133,7 +133,7 @@ function Invoke-Http {
             ('header = "Cache-Control: no-cache"'),
             ('output = {0}' -f (ConvertTo-CurlQuoted $bodyFile)),
             ('stderr = {0}' -f (ConvertTo-CurlQuoted $errFile)),
-            ('write-out = "%{http_code} %{url_effective}"')
+            ('write-out = "%{http_code}"')
         )
         # 307/308 can replay a POST at an unchecked URL. Verify login with a fresh probe.
         if (-not $FormData) { $config += @('location', 'max-redirs = 6') }
@@ -160,10 +160,8 @@ function Invoke-Http {
             $msg = ([string](Get-Content $errFile -Raw) -replace '\s+', ' ').Trim()
             throw "curl rc=${rc}: $msg"
         }
-        $status, $final = ([string]$out).Split(' ', 2)
         [pscustomobject]@{
-            Status  = [int]$status
-            Url     = $final
+            Status  = [int]$out
             Content = [string](Get-Content $bodyFile -Raw -Encoding UTF8)
         }
     } finally {
@@ -214,7 +212,7 @@ function Invoke-Check {
         return $false
     }
     $script:LastFailure = $null
-    Add-LogLine "captive detected: [http $($page.Status) -> $($page.Url)]"
+    Add-LogLine "captive detected: [http $($page.Status)]"
     $html = $page.Content
 
     # Some access points redirect with an HTML/JS page instead of HTTP 302.
@@ -224,13 +222,12 @@ function Invoke-Check {
             $next = ConvertFrom-HtmlEntity $m.Value
             try {
                 $page = Invoke-Http -Uri $next; $html = $page.Content
-                Add-LogLine "followed page link $next [http $($page.Status) -> $($page.Url)]"
-            } catch { Add-LogLine "following $next failed: $($_.Exception.Message)" }
+                Add-LogLine "followed page link [http $($page.Status)]"
+            } catch { Add-LogLine 'following page link failed' }
         }
     }
     if (-not (Test-LoginForm $html)) {
-        $start = ($html -replace '\s+', ' ')
-        Add-LogLine "offline but no UTM login form found; page starts: $($start.Substring(0, [Math]::Min(300, $start.Length)))"
+        Add-LogLine 'offline but no UTM login form found'
         return $false
     }
 
@@ -240,7 +237,7 @@ function Invoke-Check {
     # UTMWIFI_ACTION_PATTERN (regex) exists only so the tests can use a local mock portal.
     $pattern = if ($env:UTMWIFI_ACTION_PATTERN) { $env:UTMWIFI_ACTION_PATTERN } else { '^https://[A-Za-z0-9.-]+\.utm\.my(:\d+)?/' }
     if ($action -notmatch $pattern) {
-        Add-LogLine "refusing to send password: unexpected form action '$action'"
+        Add-LogLine 'refusing to send password: unexpected form action'
         return $false
     }
 
@@ -267,19 +264,17 @@ function Invoke-Check {
 
     # 4. Log in, then confirm; up to 3 attempts.
     for ($attempt = 1; $attempt -le 3; $attempt++) {
-        $resp = $null; $err = ''
+        $resp = $null
         try { $resp = Invoke-Http -Uri $action -FormData $values -Referer 'https://wifi.utm.my/' -TimeoutSec 20 }
-        catch { $err = $_.Exception.Message }
+        catch { $resp = $null }
         Start-Sleep -Seconds $SettleDelay
         if (Test-Online) {
-            $info = if ($resp) { "response $($resp.Status) $($resp.Url)" } else { 'no response' }
+            $info = if ($resp) { "response $($resp.Status)" } else { 'no response' }
             Add-LogLine "logged in as $user (attempt $attempt, $info)"
             return $true
         }
-        $msg = if ($resp) { ($resp.Content -replace '<[^>]*>', ' ' -replace '\s+', ' ').Trim() } else { $err }
-        if ($msg.Length -gt 200) { $msg = $msg.Substring(0, 200) }
         $code = if ($resp) { $resp.Status } else { 'none' }
-        Add-LogLine "login attempt $attempt failed (response $code): $msg"
+        Add-LogLine "login attempt $attempt failed (response $code)"
         Start-Sleep -Seconds ($RetryDelay * $attempt)
     }
     return $false

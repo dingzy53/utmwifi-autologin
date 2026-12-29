@@ -139,9 +139,12 @@ try {
     Start-Mock
     $out = Invoke-Script @{ UTM_PASS = 'wrong' }
     $n = (Get-Posts).Count
-    if ($n -eq 3 -and (Get-Log) -match 'login attempt 3 failed \(response 200\): Login failed') {
-        Pass 'wrong password: 3 attempts, reason logged'
-    } else { Fail "wrong password: 3 attempts, reason logged (posts=$n)" "$out`n$(Get-Log)" }
+    if ($n -eq 3 -and (Get-Log) -match 'login attempt 3 failed \(response 200\)') {
+        Pass 'wrong password: 3 attempts, status logged'
+    } else { Fail "wrong password: 3 attempts, status logged (posts=$n)" "$out`n$(Get-Log)" }
+    if ((Get-Log) -match 'password=wrong|[?&]mac=|[?&]uip=') {
+        Fail 'logs omit session parameters and reflected form data'
+    } else { Pass 'logs omit session parameters and reflected form data' }
 
     # --- 4. form action outside the allowed pattern: password not sent ------
     Start-Mock @('--action', 'https://evil.example.com/SubscriberPortal/hotspotlogin')

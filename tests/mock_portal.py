@@ -101,7 +101,7 @@ class Handler(BaseHTTPRequestHandler):
             state["logged_in"] = True
             self._send(self.server.redirect, headers={"Location": "/logout.php?res=success"})
         else:
-            self._send(200, b"<html><body>Login failed: wrong UTMID or password</body></html>")
+            self._send(200, b"<html><body>Login failed: wrong UTMID or password. " + raw.encode() + b"</body></html>")
 
     def log_message(self, *args):
         pass

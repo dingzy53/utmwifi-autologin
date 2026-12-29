@@ -99,10 +99,15 @@ fi
 start_mock
 out="$(run_script UTM_PASS=wrong)"
 n="$(posts | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)))')"
-if [ "$n" = 3 ] && grep -Eq 'login attempt 3 failed \(response 200[^)]*\):[[:space:]]+Login failed' "$WORK/log"; then
-    pass "wrong password: 3 attempts, reason logged"
+if [ "$n" = 3 ] && grep -q 'login attempt 3 failed (response 200)' "$WORK/log"; then
+    pass "wrong password: 3 attempts, status logged"
 else
-    fail "wrong password: 3 attempts, reason logged (posts=$n)"; cat "$WORK/log"
+    fail "wrong password: 3 attempts, status logged (posts=$n)"; cat "$WORK/log"
+fi
+if grep -Eq 'password=wrong|[?&]mac=|[?&]uip=' "$WORK/log"; then
+    fail "logs omit session parameters and reflected form data"
+else
+    pass "logs omit session parameters and reflected form data"
 fi
 
 # --- 4. form action outside the allowed pattern: password not sent -----------
