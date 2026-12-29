@@ -46,6 +46,7 @@ fi
 mkdir -p "$DEST" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
 install -m 755 "$HERE/utmwifi-login.sh" "$DEST/utmwifi-login.sh"
 
+xml_text() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
 cat > "$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -55,7 +56,7 @@ cat > "$PLIST" <<EOF
     <key>ProgramArguments</key>
     <array>
         <string>/bin/bash</string>
-        <string>$DEST/utmwifi-login.sh</string>
+        <string>$(xml_text "$DEST")/utmwifi-login.sh</string>
     </array>
     <key>StartInterval</key><integer>30</integer>
     <key>RunAtLoad</key><true/>
@@ -63,8 +64,8 @@ cat > "$PLIST" <<EOF
     <array><string>/Library/Preferences/SystemConfiguration</string></array>
     <key>ThrottleInterval</key><integer>10</integer>
     <key>ProcessType</key><string>Background</string>
-    <key>StandardOutPath</key><string>$LOG</string>
-    <key>StandardErrorPath</key><string>$LOG</string>
+    <key>StandardOutPath</key><string>$(xml_text "$LOG")</string>
+    <key>StandardErrorPath</key><string>$(xml_text "$LOG")</string>
 </dict>
 </plist>
 EOF

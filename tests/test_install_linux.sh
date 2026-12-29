@@ -50,3 +50,23 @@ test -f "$CONF/keep"
 test ! -e "$CONF/utm-user.cred"
 test ! -e "$CONF/utm-pass.cred"
 echo 'PASS  uninstall leaves unrelated files alone'
+
+# Generate the macOS plist on Linux. Stub every platform command and the login.
+export HOME="$WORK/test & <home>" UTMWIFI_SKIP_CAPTIVE=1
+cp "$ROOT/install-macos.sh" "$WORK/"
+printf '#!/bin/bash\necho Darwin\n' > "$WORK/uname"
+for stub in security launchctl utmwifi-login.sh; do
+    printf '#!/bin/bash\nexit 0\n' > "$WORK/$stub"
+    chmod +x "$WORK/$stub"
+done
+chmod +x "$WORK/uname"
+printf 'TestUser\n' | bash "$WORK/install-macos.sh"
+python3 -I - <<'PY'
+import plistlib
+from pathlib import Path
+home = Path.home()
+agent = plistlib.loads((home / "Library/LaunchAgents/local.utmwifi.autologin.plist").read_bytes())
+assert agent["ProgramArguments"] == ["/bin/bash", str(home / ".utmwifi/utmwifi-login.sh")]
+assert agent["StandardOutPath"] == agent["StandardErrorPath"] == str(home / "Library/Logs/utmwifi-autologin.log")
+print("PASS  plist preserves paths containing XML characters")
+PY
