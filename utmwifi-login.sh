@@ -51,13 +51,17 @@ if [ -n "$LOG" ]; then
 fi
 
 # Off campus the probe fails every 30 s: log a failure only when it differs from the last one.
-LAST="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/utmwifi-autologin.$(id -u).last"
+# Keep the predictable filename out of shared temporary directories.
+STATE="${XDG_RUNTIME_DIR:-$HOME/.cache/utmwifi-autologin}"
+LAST="$STATE/utmwifi-autologin.$(id -u).last"
 # Numbers are ignored when comparing: curl's messages carry timings
 # ("after 2008 ms") that differ on every attempt.
 log_once() {
-    local key; key=$(printf '%s' "$1" | sed 's/[0-9][0-9]*/#/g')
-    if [ "$VERBOSE" = 1 ] || [ "$(cat "$LAST" 2>/dev/null)" != "$key" ]; then
-        log "$1"; printf '%s' "$key" > "$LAST"
+    local key tmp; key=$(printf '%s' "$1" | sed 's/[0-9][0-9]*/#/g')
+    if [ "$VERBOSE" = 1 ] || [ -L "$LAST" ] || [ ! -f "$LAST" ] || [ "$(cat "$LAST" 2>/dev/null)" != "$key" ]; then
+        log "$1"
+        mkdir -p "$STATE" && tmp=$(mktemp "$LAST.XXXXXX") || return 0
+        printf '%s' "$key" > "$tmp" && mv -f "$tmp" "$LAST"
     fi
 }
 

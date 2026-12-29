@@ -173,6 +173,15 @@ else
     fail "unreachable: repeated failure logged once (got $n)"; cat "$WORK/log" 2>/dev/null
 fi
 
+printf '%s' unchanged > "$WORK/unrelated"
+ln -sf "$WORK/unrelated" "$WORK/utmwifi-autologin.$(id -u).last"
+run_script PROBE=http://127.0.0.1:1/ >/dev/null
+if [ "$(cat "$WORK/unrelated")" = unchanged ]; then
+    pass "failure cache leaves symlink targets alone"
+else
+    fail "failure cache leaves symlink targets alone"
+fi
+
 echo
 if [ "$FAILED" -eq 0 ]; then echo "All tests passed."; else echo "$FAILED test(s) failed."; fi
 exit "$FAILED"
