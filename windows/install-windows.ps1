@@ -45,15 +45,17 @@ if ($Uninstall) {
     $procs = @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine -like "*$Script*" })
     foreach ($p in $procs) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
     foreach ($p in $procs) { Wait-Process -Id $p.ProcessId -Timeout 10 -ErrorAction SilentlyContinue }
-    for ($i = 0; $i -lt 5 -and (Test-Path $AppDir); $i++) {
-        Remove-Item -Recurse -Force $AppDir -ErrorAction SilentlyContinue
-        if (Test-Path $AppDir) { Start-Sleep -Seconds 1 }
+    foreach ($file in @($CredFile, $Script, $LogFile)) {
+        for ($i = 0; $i -lt 5 -and (Test-Path -LiteralPath $file -PathType Leaf); $i++) {
+            Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $file) { Start-Sleep -Seconds 1 }
+        }
+        if (Test-Path -LiteralPath $file) { throw "Could not remove $file" }
     }
-    if (Test-Path $AppDir) {
-        Write-Host "Removed the scheduled task, but could not delete $AppDir; delete it by hand."
-    } else {
-        Write-Host 'Removed the scheduled task, script, credentials and log.'
+    if ((Test-Path -LiteralPath $AppDir) -and -not (Get-ChildItem -LiteralPath $AppDir -Force)) {
+        [IO.Directory]::Delete($AppDir)
     }
+    Write-Host 'Removed the scheduled task, script, credentials and log.'
     return
 }
 

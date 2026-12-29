@@ -28,10 +28,14 @@ check "LaunchAgent loaded"          launchctl print "gui/$(id -u)/$LABEL"
 check "Keychain account lowercased" sh -c "security find-generic-password -s utmwifi-autologin | grep -q '\"acct\"<blob>=\"ciuser\"'"
 check "Keychain password stored"    test "$(security find-generic-password -s utmwifi-autologin -w 2>/dev/null)" = "$PASSWORD"
 
+touch "$HOME/.utmwifi/keep"
 UTMWIFI_SKIP_CAPTIVE=1 "$ROOT/install-macos.sh" uninstall
 
 check "uninstall removes plist"     test ! -e "$PLIST"
-check "uninstall removes script"    test ! -e "$HOME/.utmwifi"
+check "uninstall removes script"    test ! -e "$HOME/.utmwifi/utmwifi-login.sh"
+check "uninstall keeps other files" test -e "$HOME/.utmwifi/keep"
+rm -f "$HOME/.utmwifi/keep"
+rmdir "$HOME/.utmwifi" 2>/dev/null || true
 check "uninstall unloads agent"     sh -c "! launchctl print gui/$(id -u)/$LABEL"
 check "uninstall removes Keychain"  sh -c "! security find-generic-password -s utmwifi-autologin"
 

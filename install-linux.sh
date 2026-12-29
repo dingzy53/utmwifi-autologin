@@ -26,8 +26,8 @@ UNIT="$HOME/.config/systemd/user/$NAME.service"
 
 if [ "${1:-}" = uninstall ]; then
     systemctl --user disable --now "$NAME.service" 2>/dev/null || true
-    rm -f "$UNIT" "$DEST/utmwifi-login.sh"; rm -rf "$CONF"
-    rmdir "$DEST" 2>/dev/null || true
+    rm -f "$UNIT" "$DEST/utmwifi-login.sh" "$CONF/utm-user.cred" "$CONF/utm-pass.cred"
+    rmdir "$DEST" "$CONF" 2>/dev/null || true
     systemctl --user daemon-reload
     echo "Removed service, script and credentials."
     exit 0

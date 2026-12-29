@@ -15,7 +15,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 
 if [ "${1:-}" = uninstall ]; then
     launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
-    rm -f "$PLIST"; rm -rf "$DEST"
+    rm -f "$PLIST" "$DEST/utmwifi-login.sh"
+    rmdir "$DEST" 2>/dev/null || true
     security delete-generic-password -s "$KC_SERVICE" >/dev/null 2>&1 || true
     if [ "${UTMWIFI_SKIP_CAPTIVE:-0}" != 1 ]; then
         echo "Re-enabling macOS captive portal detection (sudo)..."

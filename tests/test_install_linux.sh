@@ -43,3 +43,10 @@ loop=$(sed -n "s/^ExecStart=\/bin\/bash -c '\(.*\)'$/\1/p" "$UNIT" | sed 's/\$\$
 [[ "$loop" == *break* ]]
 test "$(bash -c "${loop//%h/$HOME}")" = checked
 echo 'PASS  service runs from a home with spaces'
+
+touch "$CONF/keep"
+bash "$ROOT/install-linux.sh" uninstall
+test -f "$CONF/keep"
+test ! -e "$CONF/utm-user.cred"
+test ! -e "$CONF/utm-pass.cred"
+echo 'PASS  uninstall leaves unrelated files alone'

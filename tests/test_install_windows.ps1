@@ -39,9 +39,16 @@ $c = Import-Clixml $CredFile
 Check ($c.UserName -eq 'ciuser' -and $c.GetNetworkCredential().Password -eq 'ci-secret') 'credentials decrypt (DPAPI)'
 Check ((Get-Content $CredFile -Raw) -notmatch 'ci-secret') 'password not stored in plain text'
 
+$keep = Join-Path $AppDir 'keep'
+New-Item -ItemType File -Path $keep | Out-Null
 & $Installer -Uninstall
 Check ($null -eq (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue)) 'uninstall removes the task'
-Check (-not (Test-Path $AppDir)) 'uninstall removes the files and credentials'
+Check (Test-Path $keep) 'uninstall leaves unrelated files alone'
+Check (-not (Test-Path $CredFile)) 'uninstall removes credentials'
+Check (-not (Test-Path (Join-Path $AppDir 'utmwifi-login.ps1'))) 'uninstall removes the script'
+Remove-Item -LiteralPath $keep -ErrorAction SilentlyContinue
+& $Installer -Uninstall
+Check (-not (Test-Path $AppDir)) 'uninstall removes the empty directory'
 
 Write-Host ''
 if ($script:Failed -eq 0) { Write-Host 'All install tests passed.' } else { Write-Host "$($script:Failed) install test(s) failed." }
