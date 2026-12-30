@@ -32,10 +32,12 @@ if [ "${1:-}" = uninstall ]; then
     exit 0
 fi
 
-if [ -L "$PLIST" ] || { [ -e "$PLIST" ] && [ ! -f "$PLIST" ]; }; then
-    echo "Refusing to replace a linked or non-regular LaunchAgent file: $PLIST" >&2
-    exit 1
-fi
+for file in "$PLIST" "$DEST/utmwifi-login.sh"; do
+    if [ -L "$file" ] || { [ -e "$file" ] && [ ! -f "$file" ]; }; then
+        echo "Refusing to replace a linked or non-regular file: $file" >&2
+        exit 1
+    fi
+done
 
 # Credentials -> login Keychain. /usr/bin/security is allowed to read it without a prompt.
 # A trailing -w makes `security` prompt for the password itself, so it never appears

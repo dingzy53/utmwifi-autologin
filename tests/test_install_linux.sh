@@ -110,6 +110,21 @@ check_linked_folder "$ROOT/install-linux.sh" .config/utmwifi-autologin utm-pass.
 check_linked_folder "$WORK/install-macos.sh" .utmwifi utmwifi-login.sh
 echo 'PASS  install and uninstall refuse linked application and credential folders'
 
+check_script_destination() {
+    local installer="$1" folder="$2" home
+    home=$(mktemp -d "$WORK/script.XXXXXX")
+    mkdir -p "$home/$folder" "$home/other"
+    printf keep > "$home/other/utmwifi-login.sh"
+    ln -s "$home/other" "$home/$folder/utmwifi-login.sh"
+    if printf 'TestUser\ntest\n' | HOME="$home" bash "$installer" >/dev/null 2>&1; then
+        echo 'FAIL  installed inside a linked directory named like the login script'; exit 1
+    fi
+    test "$(cat "$home/other/utmwifi-login.sh")" = keep
+}
+check_script_destination "$ROOT/install-linux.sh" .local/share/utmwifi-autologin
+check_script_destination "$WORK/install-macos.sh" .utmwifi
+echo 'PASS  the login script cannot redirect installation to another directory'
+
 check_service_file() {
     local installer="$1" file="$2" home kind
     for kind in symbolic hard; do

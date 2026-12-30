@@ -39,7 +39,7 @@ if [ "${1:-}" = uninstall ]; then
 fi
 
 # Check both credential destinations before moving either half of a reset.
-for file in "$UNIT" "$CONF/utm-user.cred" "$CONF/utm-pass.cred"; do
+for file in "$UNIT" "$DEST/utmwifi-login.sh" "$CONF/utm-user.cred" "$CONF/utm-pass.cred"; do
     if [ -L "$file" ] || { [ -e "$file" ] && [ ! -f "$file" ]; }; then
         echo "Refusing to replace a linked or non-regular file: $file" >&2
         exit 1
