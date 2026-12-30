@@ -157,7 +157,7 @@ cp "$ROOT/utmwifi-login.sh" "$ROOT/install-linux.sh" "$ROOT/install-macos.sh" "$
 cp "$ROOT/windows/utmwifi-login.ps1" "$ROOT/windows/install-windows.ps1" "$pkg/windows/"
 cd "$pkg"
 touch dist/keep
-for version in 'vnext/../../outside' 'v1;other' 'v$(invalid)'; do
+for version in 'vnext/../../outside' 'v1;other' "v\$(invalid)"; do
     if bash scripts/package.sh "$version" >/dev/null 2>&1; then
         echo 'FAIL  unsafe version accepted'; exit 1
     fi
