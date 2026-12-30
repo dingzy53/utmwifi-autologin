@@ -87,3 +87,24 @@ for version in 'vnext/../../outside' 'v1;other' 'v$(invalid)'; do
     test -f dist/keep
 done
 echo 'PASS  reject unsafe release versions before touching build outputs'
+
+# A failed build must keep the previous archives and unrelated files in both directories.
+touch build/keep
+archive=dist/utmwifi-autologin-v1.0.0-linux.tar.gz
+printf old > "$archive"
+mkdir fail
+printf '#!/bin/bash\nexit 1\n' > fail/zip
+chmod +x fail/zip
+if PATH="$pkg/fail:$PATH" bash scripts/package.sh v1.0.0 >/dev/null 2>&1; then
+    echo 'FAIL  zip failure went unnoticed'; exit 1
+fi
+test "$(cat "$archive")" = old
+test -f dist/keep
+test -f build/keep
+bash scripts/package.sh v1.0.0 >/dev/null
+test -f dist/keep
+test -f build/keep
+test -s build/release-notes.md
+(cd dist && sha256sum -c SHA256SUMS.txt >/dev/null)
+test "$(wc -l < dist/SHA256SUMS.txt)" -eq 3
+echo 'PASS  package only this release and preserve old outputs on build failure'

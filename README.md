@@ -169,7 +169,8 @@ CI (`.github/workflows/ci.yml`) runs on Linux, macOS and Windows: shellcheck,
 PSScriptAnalyzer, the script tests against a local mock portal
 (`tests/mock_portal.py`, never the real one), and install/uninstall tests on macOS
 and Windows. Linux installer tests use a temporary home and stand-ins for
-`systemctl` and `systemd-creds`.
+`systemctl` and `systemd-creds`. They also package a temporary copy of the
+installers with GNU tar, zip and sha256sum.
 
 ```bash
 bash tests/test_unix.sh

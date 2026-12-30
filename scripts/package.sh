@@ -17,29 +17,35 @@ if [[ ! $VER =~ ^[a-zA-Z0-9][a-zA-Z0-9._+-]*$ ]]; then
 fi
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
-rm -rf dist build
+if [[ -L dist || -L build ]]; then
+    echo 'Refusing to package into linked build or dist directories' >&2
+    exit 1
+fi
 mkdir -p dist build
+STAGE=$(mktemp -d "$ROOT/build/.release.XXXXXXXX")
+trap 'rm -rf "$STAGE"' EXIT
+mkdir "$STAGE/dist"
 
-stage() {  # stage <platform> <files...>: copy files into build/utmwifi-autologin-<ver>-<platform>/
-    local dir="build/utmwifi-autologin-$VER-$1"; shift
+stage() {  # stage <platform> <files...>
+    local dir="$STAGE/utmwifi-autologin-$VER-$1"; shift
     mkdir -p "$dir"
     cp "$@" "$dir/"
 }
 stage linux   utmwifi-login.sh install-linux.sh README.md LICENSE
 stage macos   utmwifi-login.sh install-macos.sh README.md LICENSE
 stage windows windows/utmwifi-login.ps1 windows/install-windows.ps1 README.md LICENSE
-chmod 755 build/*/*.sh
+chmod 755 "$STAGE"/*/*.sh
 
 (
-    cd build
+    cd "$STAGE"
     for p in linux macos; do
-        tar --owner=0 --group=0 -czf "../dist/utmwifi-autologin-$VER-$p.tar.gz" "utmwifi-autologin-$VER-$p"
+        tar --owner=0 --group=0 -czf "dist/utmwifi-autologin-$VER-$p.tar.gz" "utmwifi-autologin-$VER-$p"
     done
-    zip -qr "../dist/utmwifi-autologin-$VER-windows.zip" "utmwifi-autologin-$VER-windows"
+    zip -qr "dist/utmwifi-autologin-$VER-windows.zip" "utmwifi-autologin-$VER-windows"
 )
-(cd dist && sha256sum -- * > SHA256SUMS.txt)
+(cd "$STAGE/dist" && sha256sum -- * > SHA256SUMS.txt)
 
-cat > build/release-notes.md <<EOF
+cat > "$STAGE/release-notes.md" <<EOF
 ## Download
 
 | Platform | File | Runs as |
@@ -74,4 +80,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-windows.ps1
 Every package contains the full README (how it works, troubleshooting, uninstalling).
 EOF
 
-ls -l dist
+# Replace only the files we built, after all archive and checksum commands passed.
+for file in "$STAGE/dist/"*; do
+    if [[ -d dist/${file##*/} ]]; then
+        echo "Output is a directory: dist/${file##*/}" >&2
+        exit 1
+    fi
+done
+if [[ -d build/release-notes.md ]]; then
+    echo 'Output is a directory: build/release-notes.md' >&2
+    exit 1
+fi
+mv -f "$STAGE/dist/"* dist/
+mv -f "$STAGE/release-notes.md" build/
+ls -l dist/"utmwifi-autologin-$VER-"* dist/SHA256SUMS.txt
