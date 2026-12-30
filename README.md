@@ -26,7 +26,8 @@ The form is parsed on every login, so small portal changes need no edits.
 ### Security
 
 - The password is sent only if the form's `action` is an `https://*.utm.my` URL.
-  On any other captive network the script refuses and logs why.
+  Both clients ignore the default curl config and never follow redirects on
+  this POST. A separate probe checks whether login worked.
 - The password never appears on a command line: curl gets it on stdin (Windows: in a
   short-lived config file in `%TEMP%`), and the macOS installer lets `security`
   prompt for it.
@@ -88,7 +89,8 @@ The login popup then no longer appears. Uninstalling undoes it; by hand:
 
 > Tested in CI (Windows PowerShell 5.1 and PowerShell 7), not yet on campus.
 
-From the `windows` folder, no admin needed:
+Run these from the extracted Windows release folder or from `windows` in a
+clone. No admin rights are needed.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install-windows.ps1             # install / update
@@ -113,8 +115,15 @@ instead of `Invoke-WebRequest` (see [IPv6](#ipv6-on-utmwifi)).
 Run one check with verbose output:
 
 ```bash
-bash ~/.local/share/utmwifi-autologin/utmwifi-login.sh -v   # Linux
-bash ~/.utmwifi/utmwifi-login.sh -v                         # macOS
+# Linux. The user manager must decrypt the installed credentials.
+conf="$HOME/.config/utmwifi-autologin"
+systemd-run --user --wait --pipe --collect \
+  -p "LoadCredentialEncrypted=utm-user:$conf/utm-user.cred" \
+  -p "LoadCredentialEncrypted=utm-pass:$conf/utm-pass.cred" \
+  /bin/bash "$HOME/.local/share/utmwifi-autologin/utmwifi-login.sh" -v
+
+# macOS
+bash ~/.utmwifi/utmwifi-login.sh -v
 ```
 
 ```powershell
@@ -133,7 +142,7 @@ DRY_RUN=1 UTM_USER=x UTM_PASS=y PROBE='https://wifi.utm.my/?sip=1&mac=2' ./utmwi
 | `probe failed (curl rc=6) Could not resolve host` | No DNS: off campus, Wi-Fi off, or the macOS captive rank above. Repeats are logged once. |
 | `captive detected: ...` | Portal found; logging in. |
 | `logged in as <id> (attempt N ...)` | Success. |
-| `login attempt N failed (...)` | Rejected; the start of the portal's reply is logged. |
+| `login attempt N failed (...)` | Still offline. Check the HTTP status and your credentials. Portal replies and redirect URLs may contain private data and are omitted. |
 | `no UTM login form found` | Captive, but not the UTM portal, or the page changed. |
 | `refusing to send password: unexpected form action` | The form points outside `*.utm.my`. |
 | `no credentials` | Run the installer again. |
@@ -159,19 +168,24 @@ through. `curl` and browsers fall back to IPv4 instantly ("Happy Eyeballs"); .NE
 CI (`.github/workflows/ci.yml`) runs on Linux, macOS and Windows: shellcheck,
 PSScriptAnalyzer, the script tests against a local mock portal
 (`tests/mock_portal.py`, never the real one), and install/uninstall tests on macOS
-and Windows. The Linux installer isn't tested in CI: GitHub's runners have
-systemd 255.
+and Windows. Linux installer tests use a temporary home and stand-ins for
+`systemctl` and `systemd-creds`. They also package a temporary copy of the
+installers with GNU tar, zip and sha256sum.
 
 ```bash
 bash tests/test_unix.sh
+bash tests/test_install_linux.sh
 pwsh -File tests/test_powershell.ps1
 ```
 
 `UTMWIFI_ACTION_PATTERN`, `UTMWIFI_SETTLE_DELAY` and `UTMWIFI_RETRY_DELAY` exist
-only for the tests.
+only for the tests. The action override requires both `UTM_USER` and `UTM_PASS`
+in the environment. Stored credentials always use the UTM domain check.
 
-Pushing a `v*` tag runs CI and, if it passes, publishes a release built by
-`scripts/package.sh`.
+Pushing a `v*` tag runs CI and, if it passes, builds a release with
+`scripts/package.sh`. Use a tag such as `v1.0.0` containing only letters, digits,
+periods, underscores, plus signs and hyphens. It becomes part of the download
+filenames and install commands.
 
 ## License
 

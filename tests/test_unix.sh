@@ -74,7 +74,7 @@ assert f["username"] == "testuser", f["username"]
 assert f["password"] == sys.argv[1], repr(f["password"])
 want = {"sip": "sz.example.test", "mac": "00:11:22:33:44:55", "uip": "192.0.2.10",
         "client_mac": "66:77:88:99:AA:BB", "dn": "sz.example.test",
-        "url": "http://captive.apple.com/hotspot-detect.html?a=1&b=2", "ssid": "UTMWiFi"}
+        "url": "http://captive.apple.com/hotspot-detect.html?a=1&b=2&q=O\x27Brien&quot;", "ssid": "UTMWiFi"}
 for k, v in want.items():
     assert f.get(k) == v, (k, f.get(k))
 ' "$PASSWORD"; then
@@ -83,14 +83,39 @@ else
     fail "captive: username lowercased, password and hidden fields intact"
 fi
 
+# A 307 would replay the password at the redirect target. A user's curlrc may
+# also turn on redirect following even if the script doesn't ask for it.
+start_mock --redirect-307
+echo location > "$WORK/.curlrc"
+run_script CURL_HOME="$WORK" >/dev/null
+if [ "$(posts | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)))')" = 1 ] &&
+   grep -q 'logged in as testuser' "$WORK/log"; then
+    pass "redirect: password posted only to the form action"
+else
+    fail "redirect: password posted only to the form action"
+fi
+
+start_mock --action "$BASE/SubscriberPortal/hotspotlogin?field=[1-2]"
+run_script >/dev/null
+if [ "$(posts | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)))')" = 1 ]; then
+    pass "literal URL: no expansion into multiple login requests"
+else
+    fail "literal URL: no expansion into multiple login requests"
+fi
+
 # --- 3. wrong password: three attempts, failure logged ------------------------
 start_mock
 out="$(run_script UTM_PASS=wrong)"
 n="$(posts | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)))')"
-if [ "$n" = 3 ] && grep -Eq 'login attempt 3 failed \(response 200[^)]*\):[[:space:]]+Login failed' "$WORK/log"; then
-    pass "wrong password: 3 attempts, reason logged"
+if [ "$n" = 3 ] && grep -q 'login attempt 3 failed (response 200)' "$WORK/log"; then
+    pass "wrong password: 3 attempts, status logged"
 else
-    fail "wrong password: 3 attempts, reason logged (posts=$n)"; cat "$WORK/log"
+    fail "wrong password: 3 attempts, status logged (posts=$n)"; cat "$WORK/log"
+fi
+if grep -Eq 'password=wrong|[?&]mac=|[?&]uip=' "$WORK/log"; then
+    fail "logs omit session parameters and reflected form data"
+else
+    pass "logs omit session parameters and reflected form data"
 fi
 
 # --- 4. form action outside the allowed pattern: password not sent -----------
@@ -111,6 +136,15 @@ if grep -q "refusing to send password" "$WORK/log" && [ "$(posts)" = "[]" ]; the
     pass "default pattern: only https://*.utm.my is allowed"
 else
     fail "default pattern: only https://*.utm.my is allowed"; cat "$WORK/log"
+fi
+
+printf '%s' testuser > "$WORK/utm-user"
+printf '%s' "$PASSWORD" > "$WORK/utm-pass"
+run_script UTM_USER= UTM_PASS= CREDENTIALS_DIRECTORY="$WORK" >/dev/null
+if grep -q 'refusing to send password' "$WORK/log" && [ "$(posts)" = "[]" ]; then
+    pass "test pattern cannot authorize stored credentials"
+else
+    fail "test pattern cannot authorize stored credentials"
 fi
 
 # --- 6. dry run sends nothing -------------------------------------------------
@@ -137,6 +171,38 @@ if [ "$n" = 1 ]; then
     pass "unreachable: repeated failure logged once"
 else
     fail "unreachable: repeated failure logged once (got $n)"; cat "$WORK/log" 2>/dev/null
+fi
+
+printf '%s' unchanged > "$WORK/unrelated"
+ln -sf "$WORK/unrelated" "$WORK/utmwifi-autologin.$(id -u).last"
+run_script PROBE=http://127.0.0.1:1/ >/dev/null
+if [ "$(cat "$WORK/unrelated")" = unchanged ]; then
+    pass "failure cache leaves symlink targets alone"
+else
+    fail "failure cache leaves symlink targets alone"
+fi
+
+# Pre-existing log links must never redirect the rotation or a new log entry.
+printf '%s' unchanged > "$WORK/original"
+ln -s "$WORK/original" "$WORK/rotate.tmp"
+python3 -I -c 'print(("record " * 75 + "\n") * 2100, end="")' > "$WORK/rotate"
+env PROBE=http://127.0.0.1:1/ LOG="$WORK/rotate" TMPDIR="$WORK" XDG_RUNTIME_DIR="$WORK" \
+    bash "$SCRIPT" -v >/dev/null 2>&1
+if [ ! -L "$WORK/rotate" ] && [ "$(grep -c '^record ' "$WORK/rotate")" -eq 2000 ] \
+   && grep -q 'probe failed' "$WORK/rotate" && [ "$(cat "$WORK/original")" = unchanged ]; then
+    pass "rotation keeps the last 2000 lines and leaves existing links alone"
+else
+    fail "rotation changed a linked file or failed to trim the log"
+fi
+
+printf '%s' unchanged > "$WORK/other"
+ln -s "$WORK/other" "$WORK/linked-log"
+env PROBE=http://127.0.0.1:1/ LOG="$WORK/linked-log" TMPDIR="$WORK" XDG_RUNTIME_DIR="$WORK" \
+    bash "$SCRIPT" -v >/dev/null 2>&1
+if [ "$(cat "$WORK/other")" = unchanged ]; then
+    pass "logging leaves symlink targets alone"
+else
+    fail "logging followed a symlink"
 fi
 
 echo

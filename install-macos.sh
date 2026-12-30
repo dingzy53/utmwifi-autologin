@@ -13,9 +13,15 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 
 [ "$(uname)" = Darwin ] || { echo "This installer is for macOS."; exit 1; }
 
+if [ -L "$DEST" ]; then
+    echo "Refusing to modify a linked $DEST directory." >&2
+    exit 1
+fi
+
 if [ "${1:-}" = uninstall ]; then
     launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
-    rm -f "$PLIST"; rm -rf "$DEST"
+    rm -f "$PLIST" "$DEST/utmwifi-login.sh"
+    rmdir "$DEST" 2>/dev/null || true
     security delete-generic-password -s "$KC_SERVICE" >/dev/null 2>&1 || true
     if [ "${UTMWIFI_SKIP_CAPTIVE:-0}" != 1 ]; then
         echo "Re-enabling macOS captive portal detection (sudo)..."
@@ -25,6 +31,13 @@ if [ "${1:-}" = uninstall ]; then
     echo "Removed. (Log left at $LOG)"
     exit 0
 fi
+
+for file in "$PLIST" "$DEST/utmwifi-login.sh"; do
+    if [ -L "$file" ] || { [ -e "$file" ] && [ ! -f "$file" ]; }; then
+        echo "Refusing to replace a linked or non-regular file: $file" >&2
+        exit 1
+    fi
+done
 
 # Credentials -> login Keychain. /usr/bin/security is allowed to read it without a prompt.
 # A trailing -w makes `security` prompt for the password itself, so it never appears
@@ -45,7 +58,12 @@ fi
 mkdir -p "$DEST" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
 install -m 755 "$HERE/utmwifi-login.sh" "$DEST/utmwifi-login.sh"
 
-cat > "$PLIST" <<EOF
+xml_text() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
+# Replace the directory entry only after writing the complete plist. Other hard links stay intact.
+(
+    tmp=$(mktemp "$PLIST.XXXXXX")
+    trap 'rm -f "$tmp"' EXIT
+    cat > "$tmp" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -54,7 +72,7 @@ cat > "$PLIST" <<EOF
     <key>ProgramArguments</key>
     <array>
         <string>/bin/bash</string>
-        <string>$DEST/utmwifi-login.sh</string>
+        <string>$(xml_text "$DEST")/utmwifi-login.sh</string>
     </array>
     <key>StartInterval</key><integer>30</integer>
     <key>RunAtLoad</key><true/>
@@ -62,11 +80,13 @@ cat > "$PLIST" <<EOF
     <array><string>/Library/Preferences/SystemConfiguration</string></array>
     <key>ThrottleInterval</key><integer>10</integer>
     <key>ProcessType</key><string>Background</string>
-    <key>StandardOutPath</key><string>$LOG</string>
-    <key>StandardErrorPath</key><string>$LOG</string>
+    <key>StandardOutPath</key><string>$(xml_text "$LOG")</string>
+    <key>StandardErrorPath</key><string>$(xml_text "$LOG")</string>
 </dict>
 </plist>
 EOF
+    mv -f "$tmp" "$PLIST"
+)
 
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST"

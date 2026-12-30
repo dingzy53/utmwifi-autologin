@@ -31,41 +31,52 @@
 param([switch]$Reset, [switch]$Uninstall)
 
 $ErrorActionPreference = 'Stop'
+if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
+    throw 'This installer requires Windows. Export-Clixml cannot encrypt credentials on this platform.'
+}
 $TaskName = 'UTMWiFi Auto-Login'
 $AppDir   = Join-Path $env:LOCALAPPDATA 'utmwifi-autologin'
 $Script   = Join-Path $AppDir 'utmwifi-login.ps1'
 $CredFile = Join-Path $AppDir 'credential.xml'
 $LogFile  = Join-Path $AppDir 'utmwifi-autologin.log'
 
+function Test-LoginProcess($ProcessInfo) {
+    # Match the task's final arguments literally, including any brackets in the path.
+    $file = [regex]::Escape($Script)
+    $ProcessInfo.Name -in @('conhost.exe', 'powershell.exe') -and
+        $ProcessInfo.CommandLine -match ('\s-File\s+(?:"{0}"|{0})\s+-Loop\s*$' -f $file)
+}
+
 if ($Uninstall) {
     Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
-    # The loop runs as conhost.exe -> powershell.exe; stop every process whose command
-    # line names our script (and nothing else), then wait until they have exited.
-    $procs = @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine -like "*$Script*" })
+    # The task runs as conhost.exe -> powershell.exe. Leave editors and other scripts alone.
+    $procs = @(Get-CimInstance Win32_Process | Where-Object { Test-LoginProcess $_ })
     foreach ($p in $procs) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
     foreach ($p in $procs) { Wait-Process -Id $p.ProcessId -Timeout 10 -ErrorAction SilentlyContinue }
-    for ($i = 0; $i -lt 5 -and (Test-Path $AppDir); $i++) {
-        Remove-Item -Recurse -Force $AppDir -ErrorAction SilentlyContinue
-        if (Test-Path $AppDir) { Start-Sleep -Seconds 1 }
+    foreach ($file in @($CredFile, $Script, $LogFile)) {
+        for ($i = 0; $i -lt 5 -and (Test-Path -LiteralPath $file -PathType Leaf); $i++) {
+            Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $file) { Start-Sleep -Seconds 1 }
+        }
+        if (Test-Path -LiteralPath $file) { throw "Could not remove $file" }
     }
-    if (Test-Path $AppDir) {
-        Write-Host "Removed the scheduled task, but could not delete $AppDir; delete it by hand."
-    } else {
-        Write-Host 'Removed the scheduled task, script, credentials and log.'
+    if ((Test-Path -LiteralPath $AppDir) -and -not (Get-ChildItem -LiteralPath $AppDir -Force)) {
+        [IO.Directory]::Delete($AppDir)
     }
+    Write-Host 'Removed the scheduled task, script, credentials and log.'
     return
 }
 
 New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
-Copy-Item -Force (Join-Path $PSScriptRoot 'utmwifi-login.ps1') $Script
+Copy-Item -Force -LiteralPath (Join-Path $PSScriptRoot 'utmwifi-login.ps1') -Destination $Script
 
 # Credentials (DPAPI-encrypted, this user + this PC only).
-if ($Reset -or -not (Test-Path $CredFile)) {
+if ($Reset -or -not (Test-Path -LiteralPath $CredFile)) {
     $user = Read-Host 'UTMID'
     $pass = Read-Host 'Password' -AsSecureString
     $cred = New-Object System.Management.Automation.PSCredential ($user.Trim().ToLowerInvariant(), $pass)
-    $cred | Export-Clixml -Path $CredFile
+    $cred | Export-Clixml -LiteralPath $CredFile
     Write-Host "Saved credentials to $CredFile (encrypted for $env:USERNAME on this PC)."
 } else {
     Write-Host 'Keeping stored credentials (use -Reset to change them).'
@@ -110,4 +121,4 @@ Write-Host "Installed scheduled task '$TaskName'. Running one check now:"
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Script -Show
 Write-Host ''
 Write-Host "Task state:  Get-ScheduledTask -TaskName '$TaskName' | Select-Object State"
-Write-Host "Log:         Get-Content '$LogFile' -Wait -Tail 20"
+Write-Host "Log:         Get-Content -LiteralPath '$LogFile' -Wait -Tail 20"

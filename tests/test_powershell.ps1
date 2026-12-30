@@ -26,7 +26,7 @@ $Python = if ($OnWindows) { 'python' } else { 'python3' }
 $Password = 'p"a\ss w' + [char]0x00F6 + 'rd&=+%' + [char]0x5BC6 + [char]0x7801 + ' $HOME'
 
 Write-Host "PowerShell $($PSVersionTable.PSVersion) ($Shell)"
-$Work = Join-Path ([IO.Path]::GetTempPath()) ("utmwifi-test-" + [guid]::NewGuid())
+$Work = Join-Path ([IO.Path]::GetTempPath()) ("utmwifi-[test]-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $Work | Out-Null
 $LogFile = Join-Path $Work 'utmwifi-autologin/utmwifi-autologin.log'
 $script:MockProc = $null
@@ -61,9 +61,12 @@ function Get-Posts { @(Invoke-RestMethod -Uri "$Base/_posts" -TimeoutSec 5) }
 
 # Run one check with a fresh log; $Env is a hashtable of extra environment variables.
 function Invoke-Script([hashtable]$Env = @{}, [string[]]$Arguments = @('-Show')) {
-    Remove-Item $LogFile -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $LogFile -ErrorAction SilentlyContinue
     $vars = @{
         LOCALAPPDATA           = $Work
+        TMPDIR                 = $Work
+        TEMP                   = $Work
+        TMP                    = $Work
         PROBE                  = "$Base/hotspot-detect.html"
         UTM_USER               = 'TestUser'
         UTM_PASS               = $Password
@@ -89,9 +92,21 @@ function Invoke-Script([hashtable]$Env = @{}, [string[]]$Arguments = @('-Show'))
     }
     $out
 }
-function Get-Log { if (Test-Path $LogFile) { Get-Content $LogFile -Raw -Encoding UTF8 } else { '' } }
+function Get-Log { if (Test-Path -LiteralPath $LogFile) { Get-Content -LiteralPath $LogFile -Raw -Encoding UTF8 } else { '' } }
 
 try {
+    if (-not $OnWindows) {
+        # On Unix Export-Clixml writes an unencrypted password. Refuse before prompting.
+        $env:LOCALAPPDATA = $Work
+        $installer = Join-Path $Root 'windows/install-windows.ps1'
+        try {
+            & $installer
+            Fail 'Windows installer refused on Unix'
+        } catch {
+            if ($_.Exception.Message -match 'requires Windows') { Pass 'Windows installer refused on Unix' }
+            else { Fail 'Windows installer refused on Unix' $_.Exception.Message }
+        }
+    }
     # --- 1. already online: no login attempt --------------------------------
     Start-Mock @('--logged-in')
     $out = Invoke-Script
@@ -108,7 +123,7 @@ try {
         username = 'testuser'; password = $Password
         sip = 'sz.example.test'; mac = '00:11:22:33:44:55'; uip = '192.0.2.10'
         client_mac = '66:77:88:99:AA:BB'; dn = 'sz.example.test'
-        url = 'http://captive.apple.com/hotspot-detect.html?a=1&b=2'; ssid = 'UTMWiFi'
+        url = 'http://captive.apple.com/hotspot-detect.html?a=1&b=2&q=O''Brien&quot;'; ssid = 'UTMWiFi'
     }
     $bad = @()
     if ($posts.Count -ne 1) { $bad += "expected 1 POST, got $($posts.Count)" }
@@ -120,14 +135,38 @@ try {
     }
     if ($bad.Count -eq 0) { Pass 'captive: username lowercased, password and hidden fields intact' }
     else { Fail 'captive: username lowercased, password and hidden fields intact' ($bad -join "`n") }
+    if (Get-ChildItem -LiteralPath $Work -File -Filter '*.tmp') { Fail 'temporary files removed' }
+    else { Pass 'temporary files removed' }
+
+    Start-Mock @('--multiline')
+    $out = Invoke-Script
+    $posts = Get-Posts
+    if ($posts.Count -eq 1 -and $posts[0].ssid -ceq "line1`r`nline2") {
+        Pass 'line breaks in a field stay inside the value'
+    } else { Fail 'line breaks in a field stay inside the value' $out }
+
+    Start-Mock @('--redirect-307')
+    Set-Content -LiteralPath (Join-Path $Work '.curlrc') -Encoding ASCII -Value 'location'
+    $out = Invoke-Script @{ CURL_HOME = $Work }
+    if ((Get-Posts).Count -eq 1 -and (Get-Log) -match 'logged in as testuser') {
+        Pass 'redirect: password posted only to the form action'
+    } else { Fail 'redirect: password posted only to the form action' $out }
+
+    Start-Mock @('--action', "$Base/SubscriberPortal/hotspotlogin?field=[1-2]")
+    $out = Invoke-Script
+    if ((Get-Posts).Count -eq 1) { Pass 'literal URL: no expansion into multiple login requests' }
+    else { Fail 'literal URL: no expansion into multiple login requests' $out }
 
     # --- 3. wrong password: three attempts, failure logged --------------------
     Start-Mock
     $out = Invoke-Script @{ UTM_PASS = 'wrong' }
     $n = (Get-Posts).Count
-    if ($n -eq 3 -and (Get-Log) -match 'login attempt 3 failed \(response 200\): Login failed') {
-        Pass 'wrong password: 3 attempts, reason logged'
-    } else { Fail "wrong password: 3 attempts, reason logged (posts=$n)" "$out`n$(Get-Log)" }
+    if ($n -eq 3 -and (Get-Log) -match 'login attempt 3 failed \(response 200\)') {
+        Pass 'wrong password: 3 attempts, status logged'
+    } else { Fail "wrong password: 3 attempts, status logged (posts=$n)" "$out`n$(Get-Log)" }
+    if ((Get-Log) -match 'password=wrong|[?&]mac=|[?&]uip=') {
+        Fail 'logs omit session parameters and reflected form data'
+    } else { Pass 'logs omit session parameters and reflected form data' }
 
     # --- 4. form action outside the allowed pattern: password not sent ------
     Start-Mock @('--action', 'https://evil.example.com/SubscriberPortal/hotspotlogin')
@@ -143,6 +182,11 @@ try {
         Pass 'default pattern: only https://*.utm.my is allowed'
     } else { Fail 'default pattern: only https://*.utm.my is allowed' "$out`n$(Get-Log)" }
 
+    $out = Invoke-Script @{ UTM_USER = ''; UTM_PASS = '' }
+    if ((Get-Log) -match 'refusing to send password' -and (Get-Posts).Count -eq 0) {
+        Pass 'test pattern cannot authorize stored credentials'
+    } else { Fail 'test pattern cannot authorize stored credentials' $out }
+
     # --- 6. dry run sends nothing --------------------------------------------
     Start-Mock
     $out = Invoke-Script @{ DRY_RUN = '1' }
@@ -153,7 +197,7 @@ try {
 
     # --- 7. -Loop with an unreachable probe: failure logged once ------------
     Stop-Mock
-    Remove-Item $LogFile -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $LogFile -ErrorAction SilentlyContinue
     $env:LOCALAPPDATA = $Work; $env:PROBE = 'http://127.0.0.1:1/'
     $loop = Start-Process -FilePath $Shell -PassThru -NoNewWindow -ArgumentList @(
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$Script`"", '-Loop', '-Interval', '1')
@@ -171,7 +215,7 @@ try {
     else { Fail "loop + unreachable: repeated failure logged once (got $n)" (Get-Log) }
 } finally {
     Stop-Mock
-    Remove-Item -Recurse -Force $Work -ErrorAction SilentlyContinue
+    Remove-Item -Recurse -Force -LiteralPath $Work -ErrorAction SilentlyContinue
 }
 
 Write-Host ''

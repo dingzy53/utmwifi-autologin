@@ -28,7 +28,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* \
+          gh release create "$GITHUB_REF_NAME" \
+            "dist/utmwifi-autologin-$GITHUB_REF_NAME-linux.tar.gz" \
+            "dist/utmwifi-autologin-$GITHUB_REF_NAME-macos.tar.gz" \
+            "dist/utmwifi-autologin-$GITHUB_REF_NAME-windows.zip" \
+            dist/SHA256SUMS.txt \
             --verify-tag \
             --title "utmwifi-autologin $GITHUB_REF_NAME" \
             --notes-file build/release-notes.md \

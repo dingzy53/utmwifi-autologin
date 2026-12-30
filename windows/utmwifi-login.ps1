@@ -80,7 +80,7 @@ $script:ShowOutput = [bool]$Show
 
 function Add-LogLine([string]$Message) {
     $line = '{0} {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message
-    Add-Content -Path $LogFile -Value $line -Encoding UTF8
+    Add-Content -LiteralPath $LogFile -Value $line -Encoding UTF8
     if ($script:ShowOutput) { Write-Host $Message }
 }
 
@@ -94,16 +94,18 @@ function Add-LogLineOnce([string]$Message) {
 }
 
 function Limit-Log {
-    if ((Test-Path $LogFile) -and (Get-Item $LogFile).Length -gt 1MB) {
-        $tail = Get-Content $LogFile -Tail 2000
-        Set-Content -Path $LogFile -Value $tail -Encoding UTF8
+    if ((Test-Path -LiteralPath $LogFile) -and (Get-Item -LiteralPath $LogFile).Length -gt 1MB) {
+        $tail = Get-Content -LiteralPath $LogFile -Tail 2000
+        Set-Content -LiteralPath $LogFile -Value $tail -Encoding UTF8
     }
 }
 
-# Quote a value for a curl config file ("..." with \ and " escaped).
-function ConvertTo-CurlQuoted([string]$s) { '"' + ($s -replace '\\', '\\' -replace '"', '\"') + '"' }
+# Curl reads one option per line, including for fields taken from the page.
+function ConvertTo-CurlQuoted([string]$s) {
+    '"' + ($s -replace '\\', '\\' -replace '"', '\"' -replace '\r', '\r' -replace '\n', '\n') + '"'
+}
 
-# GET (or POST when -FormData is given) with curl.exe; follows redirects, bypasses any
+# GET (or POST when -FormData is given) with curl.exe; follows GET redirects, bypasses any
 # proxy. Throws on network errors; HTTP error codes are returned, not thrown.
 # Every curl option, form fields and password included, goes to curl in a config file
 # ("-K file"), never as command-line arguments:
@@ -124,17 +126,18 @@ function Invoke-Http {
         # Each element in parentheses: in PowerShell "," binds tighter than "+".
         $config = @(
             ('silent'),
+            ('globoff'),
             ('show-error'),
-            ('location'),
-            ('max-redirs = 6'),
             ('max-time = {0}' -f $TimeoutSec),
             ('noproxy = "*"'),
             ('user-agent = {0}' -f (ConvertTo-CurlQuoted $UA)),
             ('header = "Cache-Control: no-cache"'),
             ('output = {0}' -f (ConvertTo-CurlQuoted $bodyFile)),
             ('stderr = {0}' -f (ConvertTo-CurlQuoted $errFile)),
-            ('write-out = "%{http_code} %{url_effective}"')
+            ('write-out = "%{http_code}"')
         )
+        # 307/308 can replay a POST at an unchecked URL. Verify login with a fresh probe.
+        if (-not $FormData) { $config += @('location', 'max-redirs = 6') }
         if ($Referer) { $config += ('referer = {0}' -f (ConvertTo-CurlQuoted $Referer)) }
         if ($FormData) {
             foreach ($kv in $FormData.GetEnumerator()) {
@@ -145,7 +148,7 @@ function Invoke-Http {
         [IO.File]::WriteAllBytes($cfgFile, (New-Object System.Text.UTF8Encoding $false).GetBytes(($config -join "`n") + "`n"))
         $psi = New-Object System.Diagnostics.ProcessStartInfo
         $psi.FileName = $Curl
-        $psi.Arguments = '-K "{0}"' -f $cfgFile
+        $psi.Arguments = '-q -K "{0}"' -f $cfgFile   # ignore curlrc
         $psi.UseShellExecute = $false
         $psi.CreateNoWindow = $true
         $psi.RedirectStandardOutput = $true
@@ -155,17 +158,15 @@ function Invoke-Http {
         $rc = $proc.ExitCode
         if ($rc -ne 0) {
             # [string]: Get-Content -Raw of an empty file is not a string in 5.1.
-            $msg = ([string](Get-Content $errFile -Raw) -replace '\s+', ' ').Trim()
+            $msg = ([string](Get-Content -LiteralPath $errFile -Raw) -replace '\s+', ' ').Trim()
             throw "curl rc=${rc}: $msg"
         }
-        $status, $final = ([string]$out).Split(' ', 2)
         [pscustomobject]@{
-            Status  = [int]$status
-            Url     = $final
-            Content = [string](Get-Content $bodyFile -Raw -Encoding UTF8)
+            Status  = [int]$out
+            Content = [string](Get-Content -LiteralPath $bodyFile -Raw -Encoding UTF8)
         }
     } finally {
-        Remove-Item $cfgFile, $bodyFile, $errFile -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $cfgFile, $bodyFile, $errFile -Force -ErrorAction SilentlyContinue
     }
 }
 
@@ -175,7 +176,7 @@ function Test-Online {
 }
 
 function ConvertFrom-HtmlEntity([string]$s) {
-    $s -replace '&amp;', '&' -replace '&quot;', '"' -replace '&#039;', "'" -replace '&lt;', '<' -replace '&gt;', '>'
+    [Net.WebUtility]::HtmlDecode($s)
 }
 
 function Get-FieldValue([string]$Html, [string]$Name) {
@@ -189,8 +190,8 @@ function Test-LoginForm([string]$Html) { ($Html -match 'name="login"') -and ($Ht
 
 function Get-Credentials {
     if ($env:UTM_USER -and $env:UTM_PASS) { return @($env:UTM_USER, $env:UTM_PASS) }
-    if (Test-Path $CredFile) {
-        $c = Import-Clixml $CredFile   # decrypts with DPAPI (this user, this PC only)
+    if (Test-Path -LiteralPath $CredFile) {
+        $c = Import-Clixml -LiteralPath $CredFile   # decrypts with DPAPI (this user, this PC only)
         return @($c.UserName, $c.GetNetworkCredential().Password)
     }
     return $null
@@ -212,7 +213,7 @@ function Invoke-Check {
         return $false
     }
     $script:LastFailure = $null
-    Add-LogLine "captive detected: [http $($page.Status) -> $($page.Url)]"
+    Add-LogLine "captive detected: [http $($page.Status)]"
     $html = $page.Content
 
     # Some access points redirect with an HTML/JS page instead of HTTP 302.
@@ -222,13 +223,12 @@ function Invoke-Check {
             $next = ConvertFrom-HtmlEntity $m.Value
             try {
                 $page = Invoke-Http -Uri $next; $html = $page.Content
-                Add-LogLine "followed page link $next [http $($page.Status) -> $($page.Url)]"
-            } catch { Add-LogLine "following $next failed: $($_.Exception.Message)" }
+                Add-LogLine "followed page link [http $($page.Status)]"
+            } catch { Add-LogLine 'following page link failed' }
         }
     }
     if (-not (Test-LoginForm $html)) {
-        $start = ($html -replace '\s+', ' ')
-        Add-LogLine "offline but no UTM login form found; page starts: $($start.Substring(0, [Math]::Min(300, $start.Length)))"
+        Add-LogLine 'offline but no UTM login form found'
         return $false
     }
 
@@ -236,9 +236,12 @@ function Invoke-Check {
     $form = [regex]::Match(($html -replace '\r?\n', ' '), '<form[^>]*name="login"[^>]*>')
     $action = ([regex]::Match($form.Value, 'action="([^"]*)"').Groups[1].Value) -replace '\s', ''
     # UTMWIFI_ACTION_PATTERN (regex) exists only so the tests can use a local mock portal.
-    $pattern = if ($env:UTMWIFI_ACTION_PATTERN) { $env:UTMWIFI_ACTION_PATTERN } else { '^https://[A-Za-z0-9.-]+\.utm\.my(:\d+)?/' }
+    $pattern = '^https://[A-Za-z0-9.-]+\.utm\.my(:\d+)?/'
+    if ($env:UTM_USER -and $env:UTM_PASS -and $env:UTMWIFI_ACTION_PATTERN) {
+        $pattern = $env:UTMWIFI_ACTION_PATTERN
+    }
     if ($action -notmatch $pattern) {
-        Add-LogLine "refusing to send password: unexpected form action '$action'"
+        Add-LogLine 'refusing to send password: unexpected form action'
         return $false
     }
 
@@ -265,19 +268,17 @@ function Invoke-Check {
 
     # 4. Log in, then confirm; up to 3 attempts.
     for ($attempt = 1; $attempt -le 3; $attempt++) {
-        $resp = $null; $err = ''
+        $resp = $null
         try { $resp = Invoke-Http -Uri $action -FormData $values -Referer 'https://wifi.utm.my/' -TimeoutSec 20 }
-        catch { $err = $_.Exception.Message }
+        catch { $resp = $null }
         Start-Sleep -Seconds $SettleDelay
         if (Test-Online) {
-            $info = if ($resp) { "response $($resp.Status) $($resp.Url)" } else { 'no response' }
+            $info = if ($resp) { "response $($resp.Status)" } else { 'no response' }
             Add-LogLine "logged in as $user (attempt $attempt, $info)"
             return $true
         }
-        $msg = if ($resp) { ($resp.Content -replace '<[^>]*>', ' ' -replace '\s+', ' ').Trim() } else { $err }
-        if ($msg.Length -gt 200) { $msg = $msg.Substring(0, 200) }
         $code = if ($resp) { $resp.Status } else { 'none' }
-        Add-LogLine "login attempt $attempt failed (response $code): $msg"
+        Add-LogLine "login attempt $attempt failed (response $code)"
         Start-Sleep -Seconds ($RetryDelay * $attempt)
     }
     return $false

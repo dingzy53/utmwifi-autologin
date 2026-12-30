@@ -48,6 +48,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: bash tests/test_unix.sh
+      - if: runner.os == 'Linux'
+        run: bash tests/test_install_linux.sh
 
   test-powershell:
     name: PowerShell script (${{ matrix.label }})

@@ -31,7 +31,7 @@ SESSION = {
     "uip": "192.0.2.10",
     "client_mac": "66:77:88:99:AA:BB",
     "dn": "sz.example.test",
-    "url": "http://captive.apple.com/hotspot-detect.html?a=1&b=2",
+    "url": "http://captive.apple.com/hotspot-detect.html?a=1&b=2&q=O'Brien&quot;",
     "ssid": "UTMWiFi",
 }
 
@@ -99,9 +99,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, b"not found", "text/plain")
         elif form.get("password") == self.server.password:
             state["logged_in"] = True
-            self._send(302, headers={"Location": "/logout.php?res=success"})
+            self._send(self.server.redirect, headers={"Location": "/logout.php?res=success"})
         else:
-            self._send(200, b"<html><body>Login failed: wrong UTMID or password</body></html>")
+            self._send(200, b"<html><body>Login failed: wrong UTMID or password. " + raw.encode() + b"</body></html>")
 
     def log_message(self, *args):
         pass
@@ -112,8 +112,11 @@ def main():
     if not args or "MOCK_PASSWORD" not in os.environ:
         sys.exit(__doc__)
     port, password = int(args[0]), os.environ["MOCK_PASSWORD"]
+    if "--multiline" in args:
+        SESSION["ssid"] = "line1\r\nline2"
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     srv.password = password
+    srv.redirect = 307 if "--redirect-307" in args else 302
     srv.action = args[args.index("--action") + 1] if "--action" in args else None
     state["logged_in"] = "--logged-in" in args
     srv.serve_forever()
