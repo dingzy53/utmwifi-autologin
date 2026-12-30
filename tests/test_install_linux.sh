@@ -70,3 +70,20 @@ assert agent["ProgramArguments"] == ["/bin/bash", str(home / ".utmwifi/utmwifi-l
 assert agent["StandardOutPath"] == agent["StandardErrorPath"] == str(home / "Library/Logs/utmwifi-autologin.log")
 print("PASS  plist preserves paths containing XML characters")
 PY
+
+# Exercise release file handling only in a temporary copy of the package inputs.
+pkg="$WORK/release checkout"
+mkdir -p "$pkg/scripts" "$pkg/build" "$pkg/dist" "$pkg/windows"
+cp "$ROOT/scripts/package.sh" "$pkg/scripts/"
+cp "$ROOT/utmwifi-login.sh" "$ROOT/install-linux.sh" "$ROOT/install-macos.sh" "$ROOT/README.md" "$ROOT/LICENSE" "$pkg/"
+cp "$ROOT/windows/utmwifi-login.ps1" "$ROOT/windows/install-windows.ps1" "$pkg/windows/"
+cd "$pkg"
+touch dist/keep
+for version in 'vnext/../../outside' 'v1;other' 'v$(invalid)'; do
+    if bash scripts/package.sh "$version" >/dev/null 2>&1; then
+        echo 'FAIL  unsafe version accepted'; exit 1
+    fi
+    test ! -e outside-linux
+    test -f dist/keep
+done
+echo 'PASS  reject unsafe release versions before touching build outputs'

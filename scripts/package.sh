@@ -10,6 +10,11 @@
 set -euo pipefail
 
 VER="${1:?usage: scripts/package.sh <version, e.g. v1.0.0>}"
+# The version appears in both archive paths and commands in the release notes.
+if [[ ! $VER =~ ^[a-zA-Z0-9][a-zA-Z0-9._+-]*$ ]]; then
+    echo 'Invalid release version (expected a name like v1.0.0)' >&2
+    exit 1
+fi
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 rm -rf dist build

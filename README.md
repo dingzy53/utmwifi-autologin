@@ -181,8 +181,10 @@ pwsh -File tests/test_powershell.ps1
 only for the tests. The action override requires both `UTM_USER` and `UTM_PASS`
 in the environment. Stored credentials always use the UTM domain check.
 
-Pushing a `v*` tag runs CI and, if it passes, publishes a release built by
-`scripts/package.sh`.
+Pushing a `v*` tag runs CI and, if it passes, builds a release with
+`scripts/package.sh`. Use a tag such as `v1.0.0` containing only letters, digits,
+periods, underscores, plus signs and hyphens. It becomes part of the download
+filenames and install commands.
 
 ## License
 
