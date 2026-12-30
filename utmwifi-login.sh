@@ -35,18 +35,22 @@ VERBOSE=0; [ "${1:-}" = "-v" ] && VERBOSE=1
 
 log() {
     if [ -n "$LOG" ]; then
-        printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$LOG"
+        if [ ! -L "$LOG" ]; then
+            printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$LOG"
+        fi
         [ "$VERBOSE" = 1 ] && printf '%s\n' "$*" >&2
     else
         printf '%s\n' "$*" >&2
     fi
     return 0
 }
-if [ -n "$LOG" ]; then
+if [ -n "$LOG" ] && [ ! -L "$LOG" ]; then
     mkdir -p "$(dirname "$LOG")"
     # keep the log small
-    if [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 1000000 ]; then
-        tail -n 2000 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
+    if [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 1000000 ] && tmp=$(mktemp "$LOG.XXXXXX"); then
+        if ! tail -n 2000 "$LOG" > "$tmp" || ! mv -f "$tmp" "$LOG"; then
+            rm -f "$tmp"
+        fi
     fi
 fi
 

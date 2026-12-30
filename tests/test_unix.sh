@@ -182,6 +182,29 @@ else
     fail "failure cache leaves symlink targets alone"
 fi
 
+# Pre-existing log links must never redirect the rotation or a new log entry.
+printf '%s' unchanged > "$WORK/original"
+ln -s "$WORK/original" "$WORK/rotate.tmp"
+python3 -I -c 'print(("record " * 75 + "\n") * 2100, end="")' > "$WORK/rotate"
+env PROBE=http://127.0.0.1:1/ LOG="$WORK/rotate" TMPDIR="$WORK" XDG_RUNTIME_DIR="$WORK" \
+    bash "$SCRIPT" -v >/dev/null 2>&1
+if [ ! -L "$WORK/rotate" ] && [ "$(grep -c '^record ' "$WORK/rotate")" -eq 2000 ] \
+   && grep -q 'probe failed' "$WORK/rotate" && [ "$(cat "$WORK/original")" = unchanged ]; then
+    pass "rotation keeps the last 2000 lines and leaves existing links alone"
+else
+    fail "rotation changed a linked file or failed to trim the log"
+fi
+
+printf '%s' unchanged > "$WORK/other"
+ln -s "$WORK/other" "$WORK/linked-log"
+env PROBE=http://127.0.0.1:1/ LOG="$WORK/linked-log" TMPDIR="$WORK" XDG_RUNTIME_DIR="$WORK" \
+    bash "$SCRIPT" -v >/dev/null 2>&1
+if [ "$(cat "$WORK/other")" = unchanged ]; then
+    pass "logging leaves symlink targets alone"
+else
+    fail "logging followed a symlink"
+fi
+
 echo
 if [ "$FAILED" -eq 0 ]; then echo "All tests passed."; else echo "$FAILED test(s) failed."; fi
 exit "$FAILED"
