@@ -36,6 +36,23 @@ test "$(cat "$CONF/utm-user.cred")" = testuser
 test "$(cat "$CONF/utm-pass.cred")" = '  test password  '
 echo 'PASS  failed reset preserves the previous pair'
 
+for kind in directory link; do
+    home=$(mktemp -d "$WORK/bad-cred.XXXXXX")
+    conf="$home/.config/utmwifi-autologin"
+    mkdir -p "$conf" "$home/other"
+    printf keep > "$conf/utm-user.cred"
+    if [ "$kind" = directory ]; then
+        mkdir "$conf/utm-pass.cred"
+    else
+        ln -s "$home/other" "$conf/utm-pass.cred"
+    fi
+    if printf 'NewUser\nnew password\n' | HOME="$home" bash "$ROOT/install-linux.sh" --reset >/dev/null 2>&1; then
+        echo "FAIL  accepted a $kind as a password file"; exit 1
+    fi
+    test "$(cat "$conf/utm-user.cred")" = keep || { echo 'FAIL  reset changed just the user'; exit 1; }
+done
+echo 'PASS  invalid credential paths leave the other credential untouched'
+
 # Model systemd's %h and $$ substitutions. Run one iteration with a stub login.
 UNIT="$HOME/.config/systemd/user/utmwifi-autologin.service"
 echo 'echo checked' > "$HOME/.local/share/utmwifi-autologin/utmwifi-login.sh"

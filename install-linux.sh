@@ -38,10 +38,13 @@ if [ "${1:-}" = uninstall ]; then
     exit 0
 fi
 
-if [ -L "$UNIT" ] || { [ -e "$UNIT" ] && [ ! -f "$UNIT" ]; }; then
-    echo "Refusing to replace a linked or non-regular service file: $UNIT" >&2
-    exit 1
-fi
+# Check both credential destinations before moving either half of a reset.
+for file in "$UNIT" "$CONF/utm-user.cred" "$CONF/utm-pass.cred"; do
+    if [ -L "$file" ] || { [ -e "$file" ] && [ ! -f "$file" ]; }; then
+        echo "Refusing to replace a linked or non-regular file: $file" >&2
+        exit 1
+    fi
+done
 
 sdver="$(systemctl --version 2>/dev/null | awk 'NR==1 {print $2}')"
 if [ -z "$sdver" ] || [ "${sdver%%.*}" -lt 256 ] 2>/dev/null; then
