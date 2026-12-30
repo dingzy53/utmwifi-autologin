@@ -93,6 +93,30 @@ check_linked_folder "$ROOT/install-linux.sh" .config/utmwifi-autologin utm-pass.
 check_linked_folder "$WORK/install-macos.sh" .utmwifi utmwifi-login.sh
 echo 'PASS  install and uninstall refuse linked application and credential folders'
 
+check_service_file() {
+    local installer="$1" file="$2" home kind
+    for kind in symbolic hard; do
+        home=$(mktemp -d "$WORK/service.XXXXXX")
+        mkdir -p "$(dirname "$home/$file")"
+        printf keep > "$home/other"
+        if [ "$kind" = symbolic ]; then
+            ln -s "$home/other" "$home/$file"
+            if printf 'TestUser\ntest\n' | HOME="$home" bash "$installer" >/dev/null 2>&1; then
+                echo "FAIL  replaced linked $file"; exit 1
+            fi
+            test -L "$home/$file"
+        else
+            ln "$home/other" "$home/$file"
+            printf 'TestUser\ntest\n' | HOME="$home" bash "$installer" >/dev/null
+            grep -q 'utmwifi-login.sh' "$home/$file"
+        fi
+        test "$(cat "$home/other")" = keep
+    done
+}
+check_service_file "$ROOT/install-linux.sh" .config/systemd/user/utmwifi-autologin.service
+check_service_file "$WORK/install-macos.sh" Library/LaunchAgents/local.utmwifi.autologin.plist
+echo 'PASS  installing a service file never overwrites a link target'
+
 # Exercise release file handling only in a temporary copy of the package inputs.
 pkg="$WORK/release checkout"
 mkdir -p "$pkg/scripts" "$pkg/build" "$pkg/dist" "$pkg/windows"

@@ -32,6 +32,11 @@ if [ "${1:-}" = uninstall ]; then
     exit 0
 fi
 
+if [ -L "$PLIST" ] || { [ -e "$PLIST" ] && [ ! -f "$PLIST" ]; }; then
+    echo "Refusing to replace a linked or non-regular LaunchAgent file: $PLIST" >&2
+    exit 1
+fi
+
 # Credentials -> login Keychain. /usr/bin/security is allowed to read it without a prompt.
 # A trailing -w makes `security` prompt for the password itself, so it never appears
 # in a process's arguments.
@@ -52,7 +57,11 @@ mkdir -p "$DEST" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
 install -m 755 "$HERE/utmwifi-login.sh" "$DEST/utmwifi-login.sh"
 
 xml_text() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
-cat > "$PLIST" <<EOF
+# Replace the directory entry only after writing the complete plist. Other hard links stay intact.
+(
+    tmp=$(mktemp "$PLIST.XXXXXX")
+    trap 'rm -f "$tmp"' EXIT
+    cat > "$tmp" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -74,6 +83,8 @@ cat > "$PLIST" <<EOF
 </dict>
 </plist>
 EOF
+    mv -f "$tmp" "$PLIST"
+)
 
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST"

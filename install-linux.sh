@@ -38,6 +38,11 @@ if [ "${1:-}" = uninstall ]; then
     exit 0
 fi
 
+if [ -L "$UNIT" ] || { [ -e "$UNIT" ] && [ ! -f "$UNIT" ]; }; then
+    echo "Refusing to replace a linked or non-regular service file: $UNIT" >&2
+    exit 1
+fi
+
 sdver="$(systemctl --version 2>/dev/null | awk 'NR==1 {print $2}')"
 if [ -z "$sdver" ] || [ "${sdver%%.*}" -lt 256 ] 2>/dev/null; then
     echo "systemd ${sdver:-not found}: need systemd >= 256 for 'systemd-creds --user'." >&2
@@ -70,7 +75,11 @@ else
     echo "Keeping stored credentials (use --reset to change them)."
 fi
 
-cat > "$UNIT" <<EOF
+# Replace the directory entry only after writing the complete unit. Other hard links stay intact.
+(
+    tmp=$(mktemp "$UNIT.XXXXXX")
+    trap 'rm -f "$tmp"' EXIT
+    cat > "$tmp" <<EOF
 [Unit]
 Description=UTMWiFi captive-portal auto-login (checks every 30 s)
 ConditionPathExists=%h/.config/$NAME/utm-pass.cred
@@ -89,6 +98,9 @@ Nice=10
 [Install]
 WantedBy=default.target
 EOF
+    chmod 644 "$tmp"
+    mv -f "$tmp" "$UNIT"
+)
 
 systemctl --user daemon-reload
 systemctl --user enable "$NAME.service"
