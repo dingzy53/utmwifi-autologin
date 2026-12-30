@@ -13,6 +13,11 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 
 [ "$(uname)" = Darwin ] || { echo "This installer is for macOS."; exit 1; }
 
+if [ -L "$DEST" ]; then
+    echo "Refusing to modify a linked $DEST directory." >&2
+    exit 1
+fi
+
 if [ "${1:-}" = uninstall ]; then
     launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
     rm -f "$PLIST" "$DEST/utmwifi-login.sh"

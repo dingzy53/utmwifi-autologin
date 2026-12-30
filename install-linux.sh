@@ -24,6 +24,11 @@ DEST="$HOME/.local/share/$NAME"
 CONF="$HOME/.config/$NAME"
 UNIT="$HOME/.config/systemd/user/$NAME.service"
 
+if [ -L "$DEST" ] || [ -L "$CONF" ]; then
+    echo "Refusing to modify a linked $NAME application or credential directory." >&2
+    exit 1
+fi
+
 if [ "${1:-}" = uninstall ]; then
     systemctl --user disable --now "$NAME.service" 2>/dev/null || true
     rm -f "$UNIT" "$DEST/utmwifi-login.sh" "$CONF/utm-user.cred" "$CONF/utm-pass.cred"

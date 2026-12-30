@@ -71,6 +71,28 @@ assert agent["StandardOutPath"] == agent["StandardErrorPath"] == str(home / "Lib
 print("PASS  plist preserves paths containing XML characters")
 PY
 
+check_linked_folder() {
+    local installer="$1" folder="$2" file="$3"
+    local home
+    home=$(mktemp -d "$WORK/linked.XXXXXX")
+    mkdir -p "$(dirname "$home/$folder")" "$home/other"
+    chmod 755 "$home/other"
+    printf keep > "$home/other/$file"
+    ln -s "$home/other" "$home/$folder"
+    if printf 'TestUser\ntest\n' | HOME="$home" bash "$installer" >/dev/null 2>&1; then
+        echo "FAIL  installed through $folder link"; exit 1
+    fi
+    if HOME="$home" bash "$installer" uninstall >/dev/null 2>&1; then
+        echo "FAIL  uninstalled through $folder link"; exit 1
+    fi
+    test "$(cat "$home/other/$file")" = keep
+    test "$(stat -c %a "$home/other")" = 755
+}
+check_linked_folder "$ROOT/install-linux.sh" .local/share/utmwifi-autologin utmwifi-login.sh
+check_linked_folder "$ROOT/install-linux.sh" .config/utmwifi-autologin utm-pass.cred
+check_linked_folder "$WORK/install-macos.sh" .utmwifi utmwifi-login.sh
+echo 'PASS  install and uninstall refuse linked application and credential folders'
+
 # Exercise release file handling only in a temporary copy of the package inputs.
 pkg="$WORK/release checkout"
 mkdir -p "$pkg/scripts" "$pkg/build" "$pkg/dist" "$pkg/windows"
